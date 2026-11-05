@@ -46,6 +46,7 @@
 #include "hardware/structs/busctrl.h"
 #include "hardware/structs/m33.h"
 #include "hardware/structs/systick.h"
+#include "hardware/structs/watchdog.h"
 #include "hardware/sync.h"
 #include "hardware/vreg.h"
 #include "pico.h"
@@ -304,12 +305,15 @@ static void __not_in_flash_func(doorbell_irq)(void)
 	if (!multicore_doorbell_is_set_current_core(VIDEO_DOORBELL))
 		return;
 	multicore_doorbell_clear_current_core(VIDEO_DOORBELL);
+	/* Crash forensics (board.h): set while rendering, by alias store. */
+	hw_set_bits(&watchdog_hw->scratch[4], BOARD_CRUMB_RENDER);
 	if (!produce_lines(true)) {
 		/* Mask (by register: the SDK call lives in flash). */
 		m33_hw->nvic_icer[bell_irq / 32] = 1u << (bell_irq % 32);
 		yielded = true;
 		live_stats.yields = live_stats.yields + 1;
 	}
+	hw_clear_bits(&watchdog_hw->scratch[4], BOARD_CRUMB_RENDER);
 }
 
 void

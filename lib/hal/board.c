@@ -10,6 +10,8 @@
 #include "hardware/structs/timer.h"
 #include "hardware/sync.h"
 #include "hardware/watchdog.h"
+#include "hardware/exception.h"
+#include "build.h"
 #include "pico.h"
 
 /*
@@ -41,31 +43,40 @@ void __no_inline_not_in_flash_func(board_flash_timing)(uint32_t sys_hz)
 #include "hardware/structs/watchdog.h"
 
 /*
- * scratch[0..3] are free for applications; the SDK's watchdog_reboot uses
- * scratch[4..7].
+ * Watchdog scratch registers, which survive a watchdog reset:
+ *
+ *   [0]  BOOT_MAGIC: the rest is ours, not left over from power-on
+ *   [1]  crashes in a row (CRASH_COUNT), FAULT_VALID, HANG_VALID
+ *   [2]  PC of the HardFault, or sampled inside the hang
+ *   [3]  LR, likewise
+ *   [4]  breadcrumbs (board.h, BOARD_CRUMB_*)
+ *   [5..7] HardFault debug aid: r0, r2, r5
+ *
+ * The SDK's watchdog_reboot uses [4..7] only to reboot into a given PC,
+ * which we never do (board_reboot passes 0, and it zeroes [4]). The
+ * bootrom acts on [4] only if it holds 0xb007c0d3; a crumb never does.
  */
 #define BOOT_MAGIC	0x56544254u	/* "VTBT" */
 #define WATCHDOG_MS	8000
+#define FAULT_VALID	0x80000000u
+#define HANG_VALID	0x40000000u
+#define CRASH_COUNT	0x3fffffffu
 
 /*
  * HardFault: record where it happened, then spin until the watchdog resets
- * us. Overrides the SDK's weak isr_hardfault. scratch[2]/[3] hold PC/LR;
- * scratch[1] bit 31 marks them valid. The exception frame is on whichever
- * stack was active (EXC_RETURN bit 2 says which).
+ * us. Overrides the SDK's weak isr_hardfault. The exception frame is on
+ * whichever stack was active (EXC_RETURN bit 2 says which).
  */
-#define FAULT_VALID	0x80000000u
-
 void __attribute__((used)) __not_in_flash_func(hardfault_record)(
     const uint32_t *frame, uint32_t r5)
 {
 	watchdog_hw->scratch[2] = frame[6];	/* stacked PC */
 	watchdog_hw->scratch[3] = frame[5];	/* stacked LR */
-	/* Debug aid: r0, r2, r5 of the faulting context. scratch[5..7] are
-	 * only used by the SDK for watchdog_reboot-to-PC, which we don't. */
 	watchdog_hw->scratch[5] = frame[0];
 	watchdog_hw->scratch[6] = frame[2];
 	watchdog_hw->scratch[7] = r5;
-	watchdog_hw->scratch[1] |= FAULT_VALID;
+	watchdog_hw->scratch[1] = (watchdog_hw->scratch[1] & ~HANG_VALID) |
+	    FAULT_VALID;
 	for (;;)
 		;
 }
@@ -81,35 +92,51 @@ void __attribute__((naked)) __not_in_flash_func(isr_hardfault)(void)
 	    "b hardfault_record\n");
 }
 
-static uint32_t last_fault_pc, last_fault_lr;
-static bool last_fault_valid;
+/* What board_boot_begin found from the previous boot. */
+static struct board_crash last_crash;
 
 bool
 board_last_fault(uint32_t *pc, uint32_t *lr)
 {
-	*pc = last_fault_pc;
-	*lr = last_fault_lr;
-	return last_fault_valid;
+	*pc = last_crash.pc;
+	*lr = last_crash.lr;
+	return last_crash.kind == BOARD_CRASH_FAULT;
+}
+
+bool
+board_last_crash(struct board_crash *out)
+{
+	*out = last_crash;
+	return last_crash.kind != BOARD_CRASH_NONE;
 }
 
 unsigned
 board_boot_begin(void)
 {
-	if (watchdog_hw->scratch[0] == BOOT_MAGIC &&
-	    (watchdog_hw->scratch[1] & FAULT_VALID)) {
-		last_fault_valid = true;
-		last_fault_pc = watchdog_hw->scratch[2];
-		last_fault_lr = watchdog_hw->scratch[3];
-	}
-	watchdog_hw->scratch[1] &= ~FAULT_VALID;
-
+	bool ours = watchdog_hw->scratch[0] == BOOT_MAGIC;
+	bool timed_out = watchdog_enable_caused_reboot();
+	uint32_t flags = watchdog_hw->scratch[1];
 	unsigned crashes = 0;
 
-	if (watchdog_enable_caused_reboot() &&
-	    watchdog_hw->scratch[0] == BOOT_MAGIC)
-		crashes = (watchdog_hw->scratch[1] & ~FAULT_VALID) + 1;
+	if (ours && (flags & FAULT_VALID))
+		last_crash.kind = BOARD_CRASH_FAULT;
+	else if (ours && timed_out && (flags & HANG_VALID))
+		last_crash.kind = BOARD_CRASH_HANG;
+	else if (ours && timed_out)
+		last_crash.kind = BOARD_CRASH_WATCHDOG;
+	if (last_crash.kind != BOARD_CRASH_NONE) {
+		last_crash.crumbs = watchdog_hw->scratch[4];
+		if (last_crash.kind != BOARD_CRASH_WATCHDOG) {
+			last_crash.pc = watchdog_hw->scratch[2];
+			last_crash.lr = watchdog_hw->scratch[3];
+		}
+	}
+
+	if (timed_out && ours)
+		crashes = (flags & CRASH_COUNT) + 1;
 	watchdog_hw->scratch[0] = BOOT_MAGIC;
 	watchdog_hw->scratch[1] = crashes;
+	watchdog_hw->scratch[4] = 0;
 	watchdog_enable(WATCHDOG_MS, true);
 	return crashes;
 }
@@ -117,14 +144,111 @@ board_boot_begin(void)
 void
 board_boot_ok(void)
 {
-	watchdog_hw->scratch[1] = 0;
+	/* The count only: a hang sample being taken right now must stay. */
+	hw_clear_bits(&watchdog_hw->scratch[1], CRASH_COUNT);
 }
+
+/*
+ * Fed: the watchdog, and the hang catcher's count of feeds (it only
+ * needs to see the number move).
+ */
+static volatile uint32_t feeds;
 
 void
 board_watchdog_feed(void)
 {
 	watchdog_update();
+	feeds = feeds + 1;
 }
+
+/*
+ * Main loop's stage, into the crumb's low byte. A read-modify-write,
+ * but a safe one: the IRQ bits it could race with are set *and* cleared
+ * inside one IRQ, which runs to completion before this code resumes, so
+ * what it writes back is what's true.
+ */
+void
+board_stage(uint8_t stage)
+{
+	uint32_t crumbs = watchdog_hw->scratch[4];
+	watchdog_hw->scratch[4] = (crumbs & ~BOARD_CRUMB_STAGE) | stage;
+}
+
+/*
+ * The hang catcher (board.h). A TIMER0 alarm, claimed from the SDK so
+ * nothing else takes it, but never given an SDK callback: its interrupt
+ * is NOT enabled in the NVIC, only routed to the NMI through the M33
+ * EPPB's NMI mask (RP2350 datasheet, "NMI"). The alarm fires every
+ * CATCHER_TICK_US; the NMI handler acknowledges it, re-arms it, and
+ * checks `feeds`.
+ *
+ * The NMI preempts everything, interrupts-off sections included, so it
+ * must touch nothing a preempted context could be halfway through: it
+ * reads `feeds` and writes timer and watchdog registers, nothing else.
+ * And it runs from RAM, because it can land while flash is being written
+ * (flashcfg_write), when XIP is off.
+ */
+#if VEETEE_DEBUG_BUILD
+#include "hardware/structs/m33_eppb.h"
+#include "hardware/timer.h"
+
+#define CATCHER_TICK_US	250000
+#define HANG_MS		5000	/* well before WATCHDOG_MS */
+
+static int catcher_alarm = -1;
+
+void __attribute__((used)) __not_in_flash_func(hang_sample)(
+    const uint32_t *frame)
+{
+	static uint32_t seen_feeds, stalled_ticks;
+
+	timer_hw->intr = 1u << catcher_alarm;	/* acknowledge */
+	timer_hw->alarm[catcher_alarm] = timer_hw->timerawl + CATCHER_TICK_US;
+	if (feeds != seen_feeds) {
+		seen_feeds = feeds;
+		stalled_ticks = 0;
+		return;
+	}
+	if (++stalled_ticks < HANG_MS * 1000u / CATCHER_TICK_US)
+		return;
+	/* A HardFault already recorded where it happened, and is now
+	 * spinning for the watchdog: sampling that spin loop would
+	 * overwrite the real PC (it did, devlog 033). */
+	if (watchdog_hw->scratch[1] & FAULT_VALID)
+		return;
+	/* Hung: keep sampling, so the last one before the bite is kept. */
+	watchdog_hw->scratch[2] = frame[6];	/* stacked PC */
+	watchdog_hw->scratch[3] = frame[5];	/* stacked LR */
+	hw_set_bits(&watchdog_hw->scratch[1], HANG_VALID);
+}
+
+static void __attribute__((naked)) __not_in_flash_func(isr_hang_nmi)(void)
+{
+	__asm volatile(
+	    "tst lr, #4\n"
+	    "ite eq\n"
+	    "mrseq r0, msp\n"
+	    "mrsne r0, psp\n"
+	    "b hang_sample\n");
+}
+
+void
+board_hang_catcher_start(void)
+{
+	catcher_alarm = hardware_alarm_claim_unused(true);
+	unsigned irq = TIMER0_IRQ_0 + (unsigned)catcher_alarm;
+
+	exception_set_exclusive_handler(NMI_EXCEPTION, isr_hang_nmi);
+	timer_hw->alarm[catcher_alarm] = timer_hw->timerawl + CATCHER_TICK_US;
+	hw_set_bits(&timer_hw->inte, 1u << catcher_alarm);
+	hw_set_bits(&eppb_hw->nmi_mask[irq / 32], 1u << (irq % 32));
+}
+#else
+void
+board_hang_catcher_start(void)
+{
+}
+#endif
 
 void
 board_reboot(void)

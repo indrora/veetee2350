@@ -65,6 +65,83 @@ static_assert(sizeof(struct settings) <= FLASHCFG_MAX);
 #define VISUAL_BELL_MS		100
 #define SPLASH_MS		3000	/* the boot splash, from first picture */
 
+/*
+ * Main-loop stages, for the crash breadcrumb (board.h, board_stage): the
+ * last one written says where the main loop was when the board died.
+ * Numbered, not named, in the register; named here for the red screen.
+ */
+enum stage {
+	STAGE_INIT = 1,
+	STAGE_VIDEO,
+	STAGE_STATUS,
+	STAGE_FEED_LINE,
+	STAGE_REPLAY,
+	STAGE_CAPTURE,
+	STAGE_AUTOMATION,
+	STAGE_USB_KEYBOARD,
+	STAGE_BOOTSEL,
+	STAGE_BELL,
+	STAGE_PRINTER,
+	STAGE_COUNT
+};
+
+static const char *const stage_names[STAGE_COUNT] = {
+	[STAGE_INIT] = "startup",
+	[STAGE_VIDEO] = "video",
+	[STAGE_STATUS] = "status line",
+	[STAGE_FEED_LINE] = "host input",
+	[STAGE_REPLAY] = "replay",
+	[STAGE_CAPTURE] = "capture",
+	[STAGE_AUTOMATION] = "automation HID",
+	[STAGE_USB_KEYBOARD] = "USB keyboard",
+	[STAGE_BOOTSEL] = "BOOTSEL",
+	[STAGE_BELL] = "bell",
+	[STAGE_PRINTER] = "printer",
+};
+
+/*
+ * The last boot's crash in one line, for the banner and the red screen:
+ * what kind, the PC/LR if there is one (look them up with
+ * arm-none-eabi-addr2line -e .pio/build/<env>/firmware.elf), the main
+ * loop's stage, and any top-priority IRQ that never returned. Empty if
+ * the last boot didn't crash.
+ */
+static void
+describe_crash(char *out, size_t size)
+{
+	struct board_crash crash;
+	unsigned stage;
+	const char *kind;
+
+	out[0] = '\0';
+	if (!board_last_crash(&crash))
+		return;
+	switch (crash.kind) {
+	case BOARD_CRASH_FAULT:
+		kind = "HardFault";
+		break;
+	case BOARD_CRASH_HANG:
+		kind = "hang";
+		break;
+	default:
+		kind = "hang (no sample)";
+		break;
+	}
+	stage = crash.crumbs & BOARD_CRUMB_STAGE;
+	int len = snprintf(out, size, "%s", kind);
+	if (crash.kind != BOARD_CRASH_WATCHDOG && len > 0 && (size_t)len < size)
+		len += snprintf(out + len, size - (size_t)len,
+		    " at pc=0x%08lx lr=0x%08lx", (unsigned long)crash.pc,
+		    (unsigned long)crash.lr);
+	if (len > 0 && (size_t)len < size)
+		len += snprintf(out + len, size - (size_t)len, "; loop: %s%s%s",
+		    stage < STAGE_COUNT && stage_names[stage] != nullptr ?
+		    stage_names[stage] : "?",
+		    (crash.crumbs & BOARD_CRUMB_USB) ? "; in USB IRQ" : "",
+		    (crash.crumbs & BOARD_CRUMB_RENDER) ? "; in render IRQ" :
+		    "");
+}
+
 static struct render render;
 static struct term term;
 static struct settings settings;	/* in effect now */
@@ -1064,6 +1141,8 @@ static void
 usb_keyboard_event(const char *text, void *ctx)
 {
 	(void)ctx;
+	if (VEETEE_DEBUG_BUILD)
+		usbio_printf("[usb] %s (%s)\r\n", text, usbhost_refresh());
 	term_status_message(&term, text, now_ms());
 }
 
@@ -1292,6 +1371,8 @@ app_init(void)
 	 * defaults stick.
 	 */
 	unsigned crashes = board_boot_begin();
+	board_stage(STAGE_INIT);
+	board_hang_catcher_start();	/* debug builds: board.h */
 	bool fell_back = crashes >= CRASHES_MAX;
 	if (fell_back)
 		settings_defaults(&settings);
@@ -1362,17 +1443,21 @@ app_init(void)
 	    probe->pass[0], probe->divider + 1, probe->pass[1]);
 	term_feed(&term, (const uint8_t *)detail, (size_t)len);
 #endif
-	uint32_t fault_pc, fault_lr;
-	if (board_last_fault(&fault_pc, &fault_lr)) {
+	char crash[128];
+	describe_crash(crash, sizeof(crash));
+	if (crash[0] != '\0') {
 		len = snprintf(detail, sizeof(detail), "\x1b[1;31mLast boot "
-		    "crashed: HardFault at pc=0x%08lx lr=0x%08lx\x1b[0m\r\n",
-		    (unsigned long)fault_pc, (unsigned long)fault_lr);
+		    "crashed: %s\x1b[0m\r\n", crash);
 		term_feed(&term, (const uint8_t *)detail, (size_t)len);
 		line_write(detail, (size_t)len);
 	}
-	if (fell_back)
+	if (fell_back) {
 		config_problem("Startup", "the last boots crashed or hung "
 		    "repeatedly: running on factory defaults");
+		/* The banner above is about to be cleared: say it here too. */
+		if (crash[0] != '\0')
+			config_problem("Last crash", crash);
+	}
 	show_config_problems();
 }
 
@@ -1429,12 +1514,14 @@ app_poll(void)
 	static bool boot_marked_ok;
 
 	board_watchdog_feed();
+	board_stage(STAGE_VIDEO);
 	video_poll();
 	update_meter();
 	/* The status line and lights, once a frame (lib/term/status.h). */
 	static uint32_t status_frame;
 	if (render.frame != status_frame) {
 		status_frame = render.frame;
+		board_stage(STAGE_STATUS);
 		show_state();	/* the capture's file name appears late */
 		term_status_poll(&term, now_ms(), !in_setup);
 		/* The frame plan (render.h): after the lights overlay above. */
@@ -1462,6 +1549,7 @@ app_poll(void)
 	}
 	/* Host output waits while the Configuration Error is showing, and
 	 * while a replay has the screen (it stays in the USB buffers). */
+	board_stage(STAGE_FEED_LINE);
 	if (!in_config_error && !replay_sd_active())
 		feed_line();
 	/* On the UART, what a program sends the idle CDC port goes
@@ -1472,19 +1560,26 @@ app_poll(void)
 			;
 	}
 
+	board_stage(STAGE_REPLAY);
 	if (replay_sd_active() && !in_config_error &&
 	    !replay_sd_poll(now_ms(), replay_sink, nullptr)) {
 		term_status_message(&term, "Replay finished", now_ms());
 		show_state();
 	}
+	board_stage(STAGE_CAPTURE);
 	capture_sd_poll(now_ms());
 	check_capture();
 #if VEETEE_DEBUG_BUILD
+	board_stage(STAGE_AUTOMATION);
 	poll_automation();
 #endif
+	board_stage(STAGE_USB_KEYBOARD);
 	poll_usb_keyboard();
+	board_stage(STAGE_BOOTSEL);
 	poll_bootsel();
+	board_stage(STAGE_BELL);
 	poll_bell();
+	board_stage(STAGE_PRINTER);
 	printer_sd_poll();
 #ifdef VEETEE_SERIAL_STATS
 	report_stats();

@@ -33,6 +33,56 @@ bool	board_last_fault(uint32_t *pc, uint32_t *lr);
 void	board_boot_ok(void);
 
 /*
+ * Crash forensics: where the previous boot was when it died.
+ *
+ * A HardFault records its PC (above), but a *hang* -- something that
+ * never returns, so the watchdog bites -- used to leave nothing. Two
+ * things now cover it, both kept in watchdog scratch registers, which
+ * survive the reset:
+ *
+ * - Breadcrumbs (scratch[4]). The main loop writes which stage it's in
+ *   (board_stage; the numbers are the caller's, app.c names them). The
+ *   top-priority interrupts set a bit on entry and clear it on exit:
+ *   BOARD_CRUMB_RENDER (video.c's doorbell) and BOARD_CRUMB_USB
+ *   (Pico-PIO-USB's SOF timer, PATCHES.md patch 4). A bit still set after
+ *   the reset means that IRQ never came back. Each is one store: always
+ *   on, release builds too.
+ *
+ * - A hang catcher (board_hang_catcher_start, debug builds). A spare
+ *   timer alarm is routed to the NMI, which nothing can mask, so it gets
+ *   in even while a top-priority IRQ spins with interrupts off. Four
+ *   times a second it checks whether the watchdog has been fed; once it
+ *   hasn't for HANG_MS, it records the PC and LR it interrupted, again
+ *   and again until the watchdog bites -- so the last sample is from
+ *   inside the hang.
+ *
+ * board_last_crash reports both: a fault's or hang's PC/LR, and the
+ * crumbs as the reset left them.
+ */
+#define BOARD_CRUMB_STAGE	0x000000ffu	/* main loop's stage */
+#define BOARD_CRUMB_RENDER	0x00000100u	/* in the render doorbell IRQ */
+#define BOARD_CRUMB_USB		0x00000200u	/* in PIO-USB's SOF IRQ */
+
+enum board_crash_kind {
+	BOARD_CRASH_NONE,	/* a clean boot, or no record */
+	BOARD_CRASH_FAULT,	/* HardFault: pc/lr where it faulted */
+	BOARD_CRASH_HANG,	/* watchdog: pc/lr sampled inside the hang */
+	BOARD_CRASH_WATCHDOG,	/* watchdog, no sample (catcher off) */
+};
+
+struct board_crash {
+	enum board_crash_kind	 kind;
+	uint32_t		 pc;
+	uint32_t		 lr;
+	uint32_t		 crumbs;	/* BOARD_CRUMB_* at the reset */
+};
+
+/* Fills `out`; false (kind NONE) when the last boot didn't crash. */
+bool	board_last_crash(struct board_crash *out);
+void	board_stage(uint8_t stage);
+void	board_hang_catcher_start(void);
+
+/*
  * Why the chip last reset, from the RP2350's latched flags (POWMAN
  * CHIP_RESET): "power-on", "brown-out", "RUN pin", "watchdog",
  * "debugger", "glitch detector", "software" or "unknown". A brown-out is

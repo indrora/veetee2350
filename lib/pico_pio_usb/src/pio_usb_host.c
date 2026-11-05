@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "hardware/sync.h"
+#include "hardware/structs/watchdog.h"  // VeeTee patch 4
 
 #include "pio_usb.h"
 #include "pio_usb_ll.h"
@@ -202,6 +203,13 @@ static int usb_out_transaction(pio_port_t *pp, endpoint_t *ep);
 
 // VeeTee patch 2: bus counters (pio_usb_ll.h).
 pio_usb_veetee_stats_t pio_usb_veetee_stats;
+volatile bool pio_usb_veetee_hold;  // VeeTee patch 5
+
+// VeeTee patch 4: a breadcrumb for the firmware's crash forensics. Bit 9
+// of watchdog scratch[4] (BOARD_CRUMB_USB in the firmware's board.h) is
+// set while sof_timer runs; still set after a watchdog reset means this
+// IRQ never returned. Atomic set/clear aliases: one store each.
+#define VEETEE_CRUMB_USB (1u << 9)
 
 // VeeTee patch 1: frames sent, for pio_usb_host_get_frame_number.
 static volatile uint32_t frame_number;
@@ -211,6 +219,11 @@ static bool __no_inline_not_in_flash_func(sof_timer)(repeating_timer_t *_rt) {
   static uint8_t sof_count = 0;
   (void)_rt;
 
+  hw_set_bits(&watchdog_hw->scratch[4], VEETEE_CRUMB_USB);  // VeeTee patch 4
+  if (pio_usb_veetee_hold) {  // VeeTee patch 5
+    hw_clear_bits(&watchdog_hw->scratch[4], VEETEE_CRUMB_USB);
+    return true;
+  }
   frame_number = frame_number + 1;  // VeeTee patch 1
 
   pio_port_t *pp = PIO_USB_PIO_PORT(0);
@@ -300,6 +313,7 @@ static bool __no_inline_not_in_flash_func(sof_timer)(repeating_timer_t *_rt) {
   sof_packet[2] = sof_count & 0xff;
   sof_packet[3] = (calc_usb_crc5(sof_count) << 3) | (sof_count >> 8);
 
+  hw_clear_bits(&watchdog_hw->scratch[4], VEETEE_CRUMB_USB);  // VeeTee patch 4
   return true;
 }
 
@@ -467,6 +481,19 @@ static int __no_inline_not_in_flash_func(usb_in_transaction)(pio_port_t *pp,
   pio_usb_bus_start_receive(pp);
 
   int receive_len = pio_usb_bus_receive_packet_and_handshake(pp, USB_PID_ACK);
+  // VeeTee patch 6: never copy more than the transfer has room for -- the
+  // caller's buffer is total_len long -- or an overlong packet runs off
+  // its end: count it an error. NOT checked against ep->size: EP0's is
+  // not kept in step with what enumeration learns, and checking it
+  // failed every full-speed device's descriptors (devlog 033).
+#ifndef VEETEE_RX_BOUNDS
+#define VEETEE_RX_BOUNDS 1
+#endif
+  if (VEETEE_RX_BOUNDS &&
+      ep->actual_len + receive_len > ep->total_len) {
+    receive_len = -1;
+    pp->usb_rx_buffer[1] = 0;
+  }
   uint8_t const receive_pid = pp->usb_rx_buffer[1];
 
   if (receive_len >= 0) {

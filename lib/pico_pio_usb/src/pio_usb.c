@@ -121,6 +121,31 @@ void __no_inline_not_in_flash_func(pio_usb_bus_start_receive)(const pio_port_t *
   pp->pio_usb_rx->irq = IRQ_RX_ALL_MASK;
 }
 
+// VeeTee patch 6: bounds on receiving. Upstream stored bytes until the
+// receiver flagged end-of-packet, into a 128-byte buffer, with no length
+// check and no timeout. A device that isn't really speaking USB (a combo
+// keyboard in PS/2 mode clocking D+, a half-seated plug) can make bytes
+// with no EOP: the loop then wrote off the end of the buffer -- over
+// whatever .bss holds next, a HardFault later somewhere innocent -- or
+// spun forever in the top-priority SOF IRQ, starving the video and
+// tripping the watchdog (devlog 033). Now stores stop at the buffer's end,
+// and every wait for end-of-packet gives up after RX_TIMEOUT_US: a
+// longest legal packet takes ~70 us (8 bytes at low speed), so 200 us is
+// ample. Counted in loop passes, not read from the timer: the first try
+// read the timer (an APB register, slow while DVI's DMA owns the bus) on
+// every empty-FIFO pass, which delayed spotting end-of-packet enough to
+// miss full speed's ~1.3 us ACK window -- no full-speed device would
+// enumerate. A pass is at least one cycle, so sysclk-MHz x RX_TIMEOUT_US
+// passes is at least RX_TIMEOUT_US; at ~5-10 cycles a pass it's ~1-2 ms,
+// still bounded. Set from the real clock in pio_usb_bus_init.
+#define RX_TIMEOUT_US 200
+#ifndef VEETEE_RX_BOUNDS
+#define VEETEE_RX_BOUNDS 1  // 0: upstream behaviour, for A/B tests
+#endif
+#define RX_BUFFER_SIZE (sizeof(((pio_port_t *)0)->usb_rx_buffer))
+
+static uint32_t rx_spin_limit = 300u * RX_TIMEOUT_US;  // until init
+
 uint8_t __no_inline_not_in_flash_func(pio_usb_bus_wait_handshake)(pio_port_t* pp) {
   int16_t t = 240;
   int16_t idx = 0;
@@ -136,8 +161,11 @@ uint8_t __no_inline_not_in_flash_func(pio_usb_bus_wait_handshake)(pio_port_t* pp
   }
 
   if (t > 0) {
+    uint32_t spins = rx_spin_limit;  // VeeTee patch 6
     while ((pp->pio_usb_rx->irq & IRQ_RX_COMP_MASK) == 0) {
-      continue;
+      if (VEETEE_RX_BOUNDS && --spins == 0) {
+        break;
+      }
     }
   }
 
@@ -169,6 +197,8 @@ int __no_inline_not_in_flash_func(pio_usb_bus_receive_packet_and_handshake)(
 
   // timing critical start
   if (t > 0) {
+    uint32_t spins = rx_spin_limit;  // VeeTee patch 6
+    bool overflow = false;
     if (handshake == USB_PID_ACK) {
       while ((pp->pio_usb_rx->irq & IRQ_RX_COMP_MASK) == 0) {
         if (pio_sm_get_rx_fifo_level(pp->pio_usb_rx, pp->sm_rx)) {
@@ -176,14 +206,21 @@ int __no_inline_not_in_flash_func(pio_usb_bus_receive_packet_and_handshake)(
           crc_prev2 = crc_prev;
           crc_prev = crc;
           crc = update_usb_crc16(crc, data);
-          pp->usb_rx_buffer[idx++] = data;
+          if (!VEETEE_RX_BOUNDS || idx < RX_BUFFER_SIZE) {  // VeeTee patch 6
+            pp->usb_rx_buffer[idx++] = data;
+          } else {
+            overflow = true;
+          }
           crc_receive = (crc_receive >> 8) | (data << 8);
           crc_receive_inverse = crc_receive ^ 0xffff;
           crc_match = (crc_receive_inverse == crc_prev2);
+        } else if (VEETEE_RX_BOUNDS && --spins == 0) {  // VeeTee patch 6
+          overflow = true;
+          break;
         }
       }
 
-      if (idx >= 4 && crc_match) {
+      if (idx >= 4 && crc_match && !overflow) {
         pio_usb_bus_send_handshake(pp, USB_PID_ACK);
         // timing critical end
         return idx - 4;
@@ -191,7 +228,9 @@ int __no_inline_not_in_flash_func(pio_usb_bus_receive_packet_and_handshake)(
     } else {
       // just discard received data since we NAK/STALL anyway
       while ((pp->pio_usb_rx->irq & IRQ_RX_COMP_MASK) == 0) {
-        continue;
+        if (VEETEE_RX_BOUNDS && --spins == 0) {  // VeeTee patch 6
+          break;
+        }
       }
       pio_sm_clear_fifos(pp->pio_usb_rx, pp->sm_rx);
 
@@ -282,6 +321,8 @@ static void port_pin_drive_setting(const root_port_t *port) {
 void pio_usb_bus_init(pio_port_t *pp, const pio_usb_configuration_t *c,
                       root_port_t *root) {
   memset(root, 0, sizeof(root_port_t));
+  // VeeTee patch 6: receive time-out, in loop passes (see rx_spin_limit).
+  rx_spin_limit = clock_get_hz(clk_sys) / 1000000u * RX_TIMEOUT_US;
   pp->pio_usb_tx = pio_get_instance(c->pio_tx_num);  // VeeTee patch 3
   dma_claim_mask(1<<c->tx_ch);
   configure_tx_channel(c->tx_ch, pp->pio_usb_tx, c->sm_tx);

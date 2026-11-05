@@ -32,3 +32,49 @@ too, so in one block every packet sent looked like a receive error (the
 first bring-up: four failed SETUPs, devlog 027). With DVI on PIO 0,
 transmit has PIO 1 and receive PIO 2. (The device side's IRQ choice in
 `pio_usb_device.c` still assumes 0 or 1; we don't use device mode.)
+
+## 4. A breadcrumb in the SOF timer (`src/pio_usb_host.c`)
+
+`sof_timer` -- the 1 ms repeating alarm that sends SOFs and runs every
+queued transaction -- sets bit 9 of watchdog scratch register 4 on entry
+and clears it on exit (atomic set/clear aliases, a store each). The
+firmware's crash forensics (`lib/hal/board.h`, `BOARD_CRUMB_USB`) read it
+after a watchdog reset: still set means the board hung inside this IRQ.
+Added hunting a cheap keyboard that hangs the board (devlog 033).
+
+## 5. Hold the bus (`src/pio_usb_ll.h`, `src/pio_usb_host.c`)
+
+`pio_usb_veetee_hold`: while true, `sof_timer` returns straight away --
+no SOF, no transactions, no connection detection. The firmware sets it
+when the thing on the port isn't speaking USB: a combo keyboard that came
+up in PS/2 mode, whose pins it then reads with its own PIO receiver, or a
+device that keeps attaching and failing, which would otherwise eat core
+0 with bus resets (devlog 033). The library's own `pio_usb_host_stop`
+can't be used for this: it masks interrupts until `pio_usb_host_restart`,
+and both are serviced only by its standalone host task, which TinyUSB
+doesn't run.
+
+## 6. Bounds on receiving (`src/pio_usb.c`, `src/pio_usb_host.c`)
+
+Upstream stores received bytes until the receiver flags end-of-packet --
+into a 128-byte `usb_rx_buffer`, with no length check and no timeout --
+then `memcpy`s the length into the endpoint's buffer, unchecked too. A
+device that isn't speaking USB (a combo keyboard in PS/2 mode clocking
+D+, a half-seated plug) can produce bytes with no end-of-packet. Then
+the loop either wrote off the end of the buffer, corrupting `.bss` (the
+board HardFaulted later in `term_status_poll`, on a trashed `term->state`)
+or spun forever inside the top-priority SOF IRQ (no video, then the
+watchdog). Both seen, devlog 033. Now:
+
+- stores stop at the buffer's end, and an overlong packet is an error;
+- every wait for end-of-packet gives up after a bounded number of loop
+  passes: sysclk-MHz x 200, so at least 200 us (the longest legal packet,
+  8 bytes at low speed, takes ~70 us) and at most a couple of ms. Not the
+  timer: reading it on each empty-FIFO pass (an APB read, slow under
+  DVI's DMA) delayed spotting end-of-packet past full speed's ~1.3 us ACK
+  window, and no full-speed device enumerated;
+- `usb_in_transaction` refuses a packet longer than what's left of the
+  transfer (the caller's buffer is `total_len` long). Not checked
+  against `ep->size`: EP0's isn't kept in step with what enumeration
+  learns, and that check failed every full-speed device's descriptors.
+- `VEETEE_RX_BOUNDS=0` builds the upstream behaviour, for A/B tests.

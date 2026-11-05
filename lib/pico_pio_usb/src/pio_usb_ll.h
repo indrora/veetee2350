@@ -170,6 +170,14 @@ typedef struct {
 } pio_usb_veetee_stats_t;
 extern pio_usb_veetee_stats_t pio_usb_veetee_stats;
 
+// VeeTee patch 5: hold the bus. While true, sof_timer returns at once:
+// no SOF, no transactions, no connection detection. The firmware sets it
+// when the "device" on the port isn't speaking USB (a combo keyboard in
+// PS/2 mode, devlog 033) so the port's pins can be read by something
+// else, and so a flapping device can't eat core 0. Unlike
+// pio_usb_host_stop, it never masks interrupts.
+extern volatile bool pio_usb_veetee_hold;
+
 // VeeTee patch 1 (pio_usb_host.c): calls TinyUSB 3.7.7 makes.
 uint32_t pio_usb_host_get_frame_number(void);
 bool pio_usb_host_endpoint_close(uint8_t root_idx, uint8_t device_address,

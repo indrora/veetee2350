@@ -64,18 +64,61 @@ usbhost_refresh(void)
 #include "hardware/clocks.h"
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
+#include "hardware/structs/io_bank0.h"
+#include "hardware/structs/pads_bank0.h"
 #include "hardware/irq.h"
 #include "hardware/timer.h"
 #include "pico/time.h"
 #include "build.h"
 #include "pio_usb.h"
 #include "pio_usb_ll.h"
+#include "ps2kbd.h"
+#include "ps2port.h"
 #include "tusb.h"
+#include "host/hcd.h"
 #include "usbio.h"
 
 #define USBHOST_PIN_DP		28
+#define USBHOST_PIN_DM		29
 #define USBHOST_RHPORT		1	/* TinyUSB: PIO-USB is root port 1 */
 #define USBHOST_KEYBOARDS	4
+
+/*
+ * What the port is doing (devlog 033). USB is normal. PS2: a combo
+ * keyboard came up in PS/2 mode (ps2kbd.h says why); PIO-USB is held and
+ * ps2port reads it. HELD: something keeps attaching and failing; PIO-USB
+ * is held so its bus resets stop eating core 0 (they starved the video
+ * to zero frames a second and, eventually, tripped the watchdog).
+ *
+ * Telling them apart, by the raw line state (sampled every poll):
+ *   - both lines high (SE1) is never USB -- an idle USB device pulls up
+ *     exactly one line -- but it's PS/2's idle: clock and data pulled
+ *     up. Steady for PS2_DETECT_MS: PS/2.
+ *   - but a keyboard powering up can show SE1 for a couple of seconds
+ *     before it settles (seen: a plain USB keyboard, ~2 s, devlog 033).
+ *     So PS/2 mode watches for the reverse: exactly one line high (a USB
+ *     idle, J) steady for USB_IDLE_MS -- which PS/2 never holds beyond a
+ *     bit-time -- and hands the port back to USB. And it says nothing
+ *     about a PS/2 keyboard until a good byte has actually arrived, so a
+ *     false start doesn't show.
+ *   - FLAP_CONNECTS attaches in FLAP_WINDOW_MS with no transaction ever
+ *     completing: HELD.
+ *   - both lines low (SE0) for UNPLUG_MS: nothing's there; back to USB.
+ *     HELD also retries after HELD_RETRY_MS, in case it was a one-off.
+ */
+#define PS2_DETECT_MS		1000
+#define USB_IDLE_MS		200
+#define FLAP_WINDOW_MS		5000
+#define FLAP_CONNECTS		6
+#define UNPLUG_MS		300
+#define UNPLUG_CHECK_MS		250
+#define HELD_RETRY_MS		30000
+#define DRAIN_MS		250
+
+enum port_mode { PORT_USB, PORT_PS2, PORT_HELD };
+static enum port_mode port_mode;
+static struct ps2kbd ps2;
+static bool ps2_heard;		/* a good byte since entering PS2 */
 
 static usbhost_report_fn report_fn;
 static usbhost_event_fn event_fn;
@@ -115,6 +158,17 @@ keyboard_count(void)
 static void
 describe(void)
 {
+	if (running && port_mode == PORT_PS2) {
+		snprintf(state, sizeof(state), "on, PS/2 keyboard (a combo "
+		    "keyboard in PS/2 mode), %lu bad frames",
+		    (unsigned long)ps2port_errors());
+		return;
+	}
+	if (running && port_mode == PORT_HELD) {
+		snprintf(state, sizeof(state), "held: the device there keeps "
+		    "failing; unplug it");
+		return;
+	}
 	if (running && keyboard_count() == 0 && !VEETEE_DEBUG_BUILD) {
 		snprintf(state, sizeof(state), "on, no keyboard yet");
 		return;
@@ -199,11 +253,366 @@ usbhost_init(usbhost_report_fn report, usbhost_event_fn event, void *ctx)
 	return true;
 }
 
+/* --- the port's mode (see enum port_mode) ------------------------- */
+
+static uint32_t
+ms_now(void)
+{
+	return to_ms_since_boot(get_absolute_time());
+}
+
+static void
+announce_text(const char *text)
+{
+	describe();
+	if (event_fn != nullptr)
+		event_fn(text, callback_ctx);
+}
+
+/*
+ * The pins' real levels. PIO-USB inverts both inputs (pio_usb.c,
+ * GPIO_OVERRIDE_INVERT) and PS/2 mode puts them back to normal, so
+ * gpio_get alone means different things in different modes.
+ */
+static bool
+pin_high(unsigned pin)
+{
+	bool level = gpio_get(pin);
+	return port_mode == PORT_PS2 ? level : !level;
+}
+
+/*
+ * Is anything there at all? Both lines low says no -- but RP2350
+ * erratum E9: a pad whose input buffer is on, pulled down internally,
+ * can latch at ~2 V after something drove it high, reading high with
+ * nothing attached. Turning the input buffer off lets the pull-down
+ * drain it; turned back on, the pin reads what's really there. Done
+ * only between checks (every UNPLUG_CHECK_MS), for ~50 us.
+ */
+static bool
+lines_low(void)
+{
+	gpio_set_input_enabled(USBHOST_PIN_DP, false);
+	gpio_set_input_enabled(USBHOST_PIN_DM, false);
+	busy_wait_us_32(50);
+	gpio_set_input_enabled(USBHOST_PIN_DP, true);
+	gpio_set_input_enabled(USBHOST_PIN_DM, true);
+	/* Inputs pass a 2-flop synchroniser on clk_sys: read at once and
+	 * it can still hand back the input-off 0. A couple of us is ample. */
+	busy_wait_us_32(2);
+	return !pin_high(USBHOST_PIN_DP) && !pin_high(USBHOST_PIN_DM);
+}
+
+/*
+ * Stop PIO-USB driving the bus (PATCHES.md, patch 5) and tell TinyUSB
+ * the device is gone, so it drops whatever enumeration it was in the
+ * middle of. sof_timer runs on this core, so it isn't mid-frame now.
+ */
+static void
+hold_bus(void)
+{
+	root_port_t *root = PIO_USB_ROOT_PORT(0);
+	bool was_connected = root->connected;
+
+	pio_usb_veetee_hold = true;
+	root->connected = false;
+	root->suspended = true;
+	root->ints = 0;
+	if (was_connected)
+		hcd_event_device_remove(USBHOST_RHPORT, false);
+}
+
+static void
+release_bus(void)
+{
+	root_port_t *root = PIO_USB_ROOT_PORT(0);
+
+	root->connected = false;
+	root->ints = 0;
+	pio_usb_veetee_hold = false;	/* sof_timer looks for a device again */
+}
+
+static uint32_t mode_since;		/* ms: when port_mode last changed */
+static uint32_t se1_since, se0_since, j_since, next_unplug_check;
+static bool se1_seen, se0_seen, j_seen;
+
+static void
+set_mode(enum port_mode mode)
+{
+	port_mode = mode;
+	mode_since = ms_now();
+	se1_seen = se0_seen = j_seen = false;
+	next_unplug_check = mode_since + UNPLUG_CHECK_MS;
+}
+
+static void
+enter_ps2(void)
+{
+	hold_bus();
+	gpio_set_inover(USBHOST_PIN_DP, GPIO_OVERRIDE_NORMAL);
+	gpio_set_inover(USBHOST_PIN_DM, GPIO_OVERRIDE_NORMAL);
+	set_mode(PORT_PS2);
+	ps2kbd_init(&ps2);
+	ps2_heard = false;
+	if (!ps2port_start(USBHOST_PIN_DP, USBHOST_PIN_DM)) {
+		gpio_set_inover(USBHOST_PIN_DP, GPIO_OVERRIDE_INVERT);
+		gpio_set_inover(USBHOST_PIN_DM, GPIO_OVERRIDE_INVERT);
+		set_mode(PORT_HELD);
+		announce_text("PS/2 keyboard on the USB port: no PIO free");
+		return;
+	}
+	describe();	/* announced at its first good byte (poll_ps2) */
+}
+
+static void
+leave_ps2(void)
+{
+	static const uint8_t nothing_down[PS2KBD_REPORT];
+
+	ps2port_stop();
+	/* Whatever was held when it went is let go. */
+	if (report_fn != nullptr)
+		report_fn(nothing_down, sizeof(nothing_down), callback_ctx);
+	gpio_set_inover(USBHOST_PIN_DP, GPIO_OVERRIDE_INVERT);
+	gpio_set_inover(USBHOST_PIN_DM, GPIO_OVERRIDE_INVERT);
+	set_mode(PORT_USB);
+	release_bus();
+	if (ps2_heard)
+		announce_text("PS/2 keyboard removed");
+	else
+		describe();	/* a false start: never said anything */
+}
+
+/* True once the condition has held, continuously, for `ms`. */
+static bool
+steady(bool now_true, bool *seen, uint32_t *since, uint32_t ms)
+{
+	if (!now_true) {
+		*seen = false;
+		return false;
+	}
+	if (!*seen) {
+		*seen = true;
+		*since = ms_now();
+	}
+	return ms_now() - *since >= ms;
+}
+
+/* Unplugged? Checked every UNPLUG_CHECK_MS, as lines_low costs 50 us. */
+static bool
+unplugged(void)
+{
+	if ((int32_t)(ms_now() - next_unplug_check) < 0)
+		return se0_seen && ms_now() - se0_since >= UNPLUG_MS;
+	next_unplug_check = ms_now() + UNPLUG_CHECK_MS;
+	return steady(lines_low(), &se0_seen, &se0_since, UNPLUG_MS);
+}
+
+/*
+ * Ghosts (devlog 033). Unplug a full-speed device and D+, which its
+ * pull-up held high, can stay high: RP2350 erratum E9 latches a pad that
+ * has only the weak internal pull-down at ~2 V, and every packet PIO-USB
+ * sends ends driving the line to J (D+ high), latching it again. So
+ * PIO-USB never sees the SE0 that means "gone": it keeps the root port
+ * "connected" to nothing -- errors by the thousand, the last report
+ * replayed (hidkbd.h has noted that since devlog 027) -- and, the port
+ * looking taken, never notices the next keyboard plugged in. Draining
+ * the pads (input buffers off) didn't free it on this board: measured,
+ * the line still read high every time. A proper 15 kOhm pull-down on
+ * the board would; the firmware can't count on one.
+ *
+ * So judge by traffic, not by the pins. A device that's there answers
+ * every poll, with data (completes) or a NAK -- an idle keyboard NAKs its
+ * interrupt endpoint every few ms. "Connected" with no answer of either
+ * kind for GHOST_MS: drop it (hold_bus tells TinyUSB it's gone) and let
+ * PIO-USB look again. A ghost then costs a re-attach every GHOST_MS or
+ * so, invisible (nothing mounts); a real keyboard plugged in meanwhile is
+ * enumerated at the next look.
+ */
+#define GHOST_MS		1500
+
+static void
+bust_ghost(void)
+{
+	static uint32_t last_activity, quiet_since;
+	static bool quiet;
+	const pio_usb_veetee_stats_t *bus = &pio_usb_veetee_stats;
+	root_port_t *root = PIO_USB_ROOT_PORT(0);
+	uint32_t activity = bus->completes + bus->naks;
+
+	if (!root->connected || activity != last_activity) {
+		last_activity = activity;
+		quiet = false;
+		return;
+	}
+	if (!quiet) {
+		quiet = true;
+		quiet_since = ms_now();
+		return;
+	}
+	if (ms_now() - quiet_since < GHOST_MS)
+		return;
+	quiet = false;
+	if (VEETEE_DEBUG_BUILD)
+		usbio_printf("[ghost] no answer for %u ms: dropped\r\n",
+		    GHOST_MS);
+	hold_bus();
+	release_bus();
+	describe();
+}
+
+static void
+watch_usb(void)
+{
+	static uint32_t window_start, window_connects, window_completes;
+	const pio_usb_veetee_stats_t *bus = &pio_usb_veetee_stats;
+
+	bust_ghost();
+
+	if (steady(pin_high(USBHOST_PIN_DP) && pin_high(USBHOST_PIN_DM),
+	    &se1_seen, &se1_since, PS2_DETECT_MS)) {
+		enter_ps2();
+		return;
+	}
+	if (ms_now() - window_start < FLAP_WINDOW_MS)
+		return;
+	bool flapping = bus->connects - window_connects >= FLAP_CONNECTS &&
+	    bus->completes == window_completes;
+	window_start = ms_now();
+	window_connects = bus->connects;
+	window_completes = bus->completes;
+	if (flapping) {
+		hold_bus();
+		set_mode(PORT_HELD);
+		announce_text("USB device keeps failing: ignored until "
+		    "unplugged");
+	}
+}
+
+/*
+ * In PS/2 mode the unplug check (lines_low) disturbs the receiver: with
+ * the input buffers off the clock reads low, an edge the state machine
+ * counts. So it's done only once the keyboard has been quiet for
+ * PS2_QUIET_MS -- between keystrokes, not inside a byte -- and the
+ * receiver is restarted after it.
+ */
+#define PS2_QUIET_MS	100
+
+static void
+poll_ps2(void)
+{
+	static uint32_t last_byte_ms;
+	uint8_t byte, report[PS2KBD_REPORT];
+
+	while (ps2port_read(&byte)) {
+		last_byte_ms = ms_now();
+		if (!ps2_heard) {
+			ps2_heard = true;
+			announce_text("PS/2 keyboard on the USB port");
+		}
+		if (ps2kbd_byte(&ps2, byte, report) && report_fn != nullptr)
+			report_fn(report, sizeof(report), callback_ctx);
+	}
+	/* A USB device after all: one line up, the other down, steady. */
+	if (steady(pin_high(USBHOST_PIN_DP) != pin_high(USBHOST_PIN_DM),
+	    &j_seen, &j_since, USB_IDLE_MS)) {
+		leave_ps2();
+		return;
+	}
+	if (ms_now() - last_byte_ms < PS2_QUIET_MS)
+		return;
+	bool checked = (int32_t)(ms_now() - next_unplug_check) >= 0;
+	bool gone = unplugged();
+	if (gone)
+		leave_ps2();
+	else if (checked)
+		ps2port_restart();
+}
+
+static void
+poll_held(void)
+{
+	/* A device that settles into PS/2 idle after all. */
+	if (steady(pin_high(USBHOST_PIN_DP) && pin_high(USBHOST_PIN_DM),
+	    &se1_seen, &se1_since, PS2_DETECT_MS)) {
+		enter_ps2();
+		return;
+	}
+	if (unplugged() || ms_now() - mode_since >= HELD_RETRY_MS) {
+		set_mode(PORT_USB);
+		release_bus();
+		describe();
+	}
+}
+
 void
 usbhost_poll(void)
 {
-	if (running)
-		tuh_task();
+	if (!running)
+		return;
+	switch (port_mode) {
+	case PORT_USB:
+		watch_usb();
+		break;
+	case PORT_PS2:
+		poll_ps2();
+		break;
+	case PORT_HELD:
+		poll_held();
+		break;
+	}
+	/* Always: it carries out the device-removed that hold_bus posts. */
+	tuh_task();
+
+#ifdef VEETEE_USB_TRACE
+	{
+		/* Once a second, over the debug HID: what the port is doing --
+		 * pins, pads, PIO-USB's counters. Build with
+		 * -DVEETEE_USB_TRACE (devlog 033 was debugged with it). */
+		static uint32_t next_report;
+		if ((int32_t)(ms_now() - next_report) >= 0) {
+			const pio_usb_veetee_stats_t *bus = &pio_usb_veetee_stats;
+			next_report = ms_now() + 1000;
+			root_port_t *root = PIO_USB_ROOT_PORT(0);
+			usbio_printf("[port] raw %d%d ie %d%d inv %d%d root c%d s%d "
+			    "| ", gpio_get(USBHOST_PIN_DP),
+			    gpio_get(USBHOST_PIN_DM),
+			    (int)!!(pads_bank0_hw->io[USBHOST_PIN_DP] &
+			    PADS_BANK0_GPIO0_IE_BITS),
+			    (int)!!(pads_bank0_hw->io[USBHOST_PIN_DM] &
+			    PADS_BANK0_GPIO0_IE_BITS),
+			    (int)((io_bank0_hw->io[USBHOST_PIN_DP].ctrl &
+			    IO_BANK0_GPIO0_CTRL_INOVER_BITS) >>
+			    IO_BANK0_GPIO0_CTRL_INOVER_LSB),
+			    (int)((io_bank0_hw->io[USBHOST_PIN_DM].ctrl &
+			    IO_BANK0_GPIO0_CTRL_INOVER_BITS) >>
+			    IO_BANK0_GPIO0_CTRL_INOVER_LSB),
+			    root->connected, root->suspended);
+			usbio_printf("[port] frame %lu nak %lu | ",
+			    (unsigned long)pio_usb_host_get_frame_number(),
+			    (unsigned long)bus->naks);
+			usbio_printf("[port] oe %d%d out %d%d | ",
+			    (int)!!(io_bank0_hw->io[USBHOST_PIN_DP].status &
+			    IO_BANK0_GPIO0_STATUS_OETOPAD_BITS),
+			    (int)!!(io_bank0_hw->io[USBHOST_PIN_DM].status &
+			    IO_BANK0_GPIO0_STATUS_OETOPAD_BITS),
+			    (int)!!(io_bank0_hw->io[USBHOST_PIN_DP].status &
+			    IO_BANK0_GPIO0_STATUS_OUTTOPAD_BITS),
+			    (int)!!(io_bank0_hw->io[USBHOST_PIN_DM].status &
+			    IO_BANK0_GPIO0_STATUS_OUTTOPAD_BITS));
+			usbio_printf("[port] mode %d hold %d dp %d dm %d conn %lu "
+			    "rst %lu ok %lu err %lu noreply %lu kbd %u hid %u\r\n",
+			    (int)port_mode, (int)pio_usb_veetee_hold,
+			    pin_high(USBHOST_PIN_DP), pin_high(USBHOST_PIN_DM),
+			    (unsigned long)bus->connects,
+			    (unsigned long)bus->resets,
+			    (unsigned long)bus->completes,
+			    (unsigned long)bus->errors,
+			    (unsigned long)bus->no_reply, keyboard_count(),
+			    hid_interfaces);
+		}
+	}
+#endif
 }
 
 void
