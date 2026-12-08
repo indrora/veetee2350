@@ -42,6 +42,27 @@ dropped a field, or saw 1024x384 at 60 Hz and never noticed the half
 line, can't be told from here. The second would mean the half lines
 are wrong.
 
+## Which was it?
+
+Asked properly, the next day's hour: a build that sends every odd row,
+which is all of field 2, as black, and sixteen frames grabbed at 60 a
+second while the trial screen was up.
+
+![Field 2 sent black: the same picture](img/047-field2-black.jpg)
+
+The same picture as before, full brightness, in all sixteen. A sink
+that took this for 1024x384 at 60 Hz would show black every other
+frame; one that wove the fields would show the text at half
+brightness, striped. This one shows field 1, always field 1, and never
+field 2. So it does tell the fields apart, which is what the half
+lines are for, and then throws one away and doubles the other.
+
+That is the capture box's deinterlacer, not our signal: the frame's
+structure checks against CEA-861's 1080i line for line (sync at the
+start of a line in field 1, in the middle of one in field 2, half a
+line more back porch there, an odd total). There was nothing to fix
+in the driver, and the experiment is not kept.
+
 A capture is not proof either way (devlog 043). What a real monitor
 does with it is the result that counts, and that is not in yet.
 
@@ -49,8 +70,8 @@ does with it is the result that counts, and that is not in yet.
 
 - A real monitor: accepted or "out of range"; woven (sharp, still
   text) or bobbed (shimmer).
-- Whether both fields are right on the wire. Nothing here has looked
-  at the signal itself.
+- What field 2 looks like on a sink that shows it. The capture box
+  never does, so nothing here has seen an odd row of this mode.
 - The Waveshare board's PIO driver can't send fields and isn't
   offered the mode.
 
