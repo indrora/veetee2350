@@ -13,8 +13,8 @@
   `console-headless` for no video at all, `console-bringup` for one
   line on UART1 (GPIO 20, 115200) at boot. **Never configure GPIO
   44 there: low switches the board off.**
-- Video modes: the fixed table (`include/video_modes.h`, both drivers'
-  `mode_hw[]`) plus "monitor slots" generated from the EDID at boot
+- Video modes: the fixed table (`include/video_modes.h`, timings in
+  `lib/videomode/videomode.c`, one copy for both drivers) plus "monitor slots" generated from the EDID at boot
   (`lib/videomode`, held to the monitor's range limits). Look a mode up
   with `video_mode(id)`, never the table; set one in settings with
   `settings_set_mode()`. The capture box locks to modes the monitor

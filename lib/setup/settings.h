@@ -14,12 +14,12 @@
 #include <stdint.h>
 
 #define SETTINGS_MAGIC		0x45455456u	/* "VTEE" little-endian */
-#define SETTINGS_VERSION	14	/* 2 resolution, 3 size, 4 emulation, 5 sixel,
+#define SETTINGS_VERSION	15	/* 2 resolution, 3 size, 4 emulation, 5 sixel,
 				   6 card fonts and schemes, 7 screenshots,
 				   8 printer, 9 sixel depth, 10 hotkeys,
 				   status line, capture, 11 profiler bar,
 				   12 replay newlines, 13 serial line,
-				   14 monitor modes */
+				   14 monitor modes, 15 their ids moved */
 /*
  * Oldest record settings_upgrade() can read: from version 9 on, fields
  * were only ever appended (just before `crc`), so an older record is a

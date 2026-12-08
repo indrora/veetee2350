@@ -99,7 +99,12 @@ test_monitor_modes(void)
 	setup.work.monitor_width = 1152;
 
 	press(KEY_LEFT, 0);		/* back among the fixed modes */
-	TEST_ASSERT_EQUAL(VIDEO_MODE_1280x720_24, setup.work.resolution);
+	TEST_ASSERT_EQUAL(VIDEO_MODE_1280x800, setup.work.resolution);
+	/* A number between the fixed modes and the slots is no mode. */
+	setup.work.resolution = VIDEO_MODE_FIXED_COUNT;
+	settings_seal(&setup.work);
+	TEST_ASSERT_FALSE(settings_valid(&setup.work));
+	settings_set_mode(&setup.work, VIDEO_MODE_1280x800);
 	TEST_ASSERT_EQUAL(0, setup.work.monitor_width);
 	TEST_ASSERT_EQUAL(0, setup.work.monitor_height);
 
@@ -127,7 +132,7 @@ test_navigation_and_values(void)
 	press(KEY_LEFT, 0);
 	TEST_ASSERT_EQUAL(VIDEO_MODE_640x480, setup.work.resolution);
 	press(KEY_LEFT, 0);	/* wraps to the last mode listed */
-	TEST_ASSERT_EQUAL(VIDEO_MODE_1280x720_24, setup.work.resolution);
+	TEST_ASSERT_EQUAL(VIDEO_MODE_1280x800, setup.work.resolution);
 	/* Font: Right steps to the next built-in font. */
 	press(KEY_DOWN, 0);
 	TEST_ASSERT_EQUAL(SETUP_NONE, press(KEY_RIGHT, 0));
@@ -869,6 +874,43 @@ test_settings_upgrade_v12(void)
 	TEST_ASSERT_EQUAL(FLOW_NONE, upgraded.line_flow);
 }
 
+/*
+ * Version 13 (before monitor modes) keeps its line settings; version 14
+ * numbered the monitor slots 10 to 15, and a saved one moves with them.
+ */
+static void
+test_settings_upgrade_modes(void)
+{
+	uint8_t raw[sizeof(struct settings)];
+	struct settings old, upgraded;
+	size_t end14 = offsetof(struct settings, monitor_height) +
+	    sizeof(old.monitor_height);
+
+	settings_defaults(&old);
+	old.line_flow = FLOW_RTS_CTS;
+	old.resolution = VIDEO_MODE_960x540;
+	make_record(raw, &old, 13, offsetof(struct settings, line_flow) + 1);
+	TEST_ASSERT_TRUE(settings_upgrade(&upgraded, raw));
+	TEST_ASSERT_EQUAL(FLOW_RTS_CTS, upgraded.line_flow);
+	TEST_ASSERT_EQUAL(VIDEO_MODE_960x540, upgraded.resolution);
+	TEST_ASSERT_EQUAL(0, upgraded.monitor_width);
+
+	old.resolution = 11;		/* version 14's second slot */
+	old.monitor_width = 1152;
+	old.monitor_height = 864;
+	make_record(raw, &old, 14, end14);
+	TEST_ASSERT_TRUE(settings_upgrade(&upgraded, raw));
+	TEST_ASSERT_EQUAL(VIDEO_MODE_MONITOR_0 + 1, upgraded.resolution);
+	TEST_ASSERT_EQUAL(1152, upgraded.monitor_width);
+	TEST_ASSERT_EQUAL(864, upgraded.monitor_height);
+
+	old.resolution = VIDEO_MODE_800x600;	/* a fixed mode stays put */
+	old.monitor_width = old.monitor_height = 0;
+	make_record(raw, &old, 14, end14);
+	TEST_ASSERT_TRUE(settings_upgrade(&upgraded, raw));
+	TEST_ASSERT_EQUAL(VIDEO_MODE_800x600, upgraded.resolution);
+}
+
 /* The Communications page: every value cycles and the summary follows. */
 static void
 test_comms_page(void)
@@ -1021,6 +1063,7 @@ main(void)
 	RUN_TEST(test_settings_upgrade);
 	RUN_TEST(test_settings_upgrade_v11);
 	RUN_TEST(test_settings_upgrade_v12);
+	RUN_TEST(test_settings_upgrade_modes);
 	RUN_TEST(test_comms_page);
 	RUN_TEST(test_settings_crc);
 	RUN_TEST(test_navigation_and_values);

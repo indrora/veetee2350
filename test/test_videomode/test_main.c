@@ -269,9 +269,25 @@ test_fixed_timings(void)
 		TEST_ASSERT_TRUE(timing->bit_clk_khz <=
 		    VIDEOMODE_MAX_BIT_KHZ);
 	}
-	TEST_ASSERT_TRUE(videomode_fit(800, 600, 60, &made, &refresh));
-	TEST_ASSERT_EQUAL_MEMORY(&made,
-	    video_mode_timing(VIDEO_MODE_800x600), sizeof(made));
+	/* These four are the generator's own, and named by its rate. */
+	static const uint8_t generated[] = {VIDEO_MODE_800x600,
+	    VIDEO_MODE_854x480, VIDEO_MODE_1024x576, VIDEO_MODE_1280x800};
+	for (unsigned i = 0; i < sizeof(generated); i++) {
+		const struct video_mode *mode = video_mode(generated[i]);
+		const struct video_timing *timing =
+		    video_mode_timing(generated[i]);
+
+		memset(&made, 0, sizeof(made));
+		TEST_ASSERT_TRUE(videomode_fit(mode->width, mode->height, 60,
+		    &made, &refresh));
+		TEST_ASSERT_EQUAL(mode->refresh_hz, refresh);
+		TEST_ASSERT_EQUAL(made.bit_clk_khz, timing->bit_clk_khz);
+		TEST_ASSERT_EQUAL(made.v_sync, timing->v_sync);
+		TEST_ASSERT_EQUAL(made.v_back, timing->v_back);
+		TEST_ASSERT_EQUAL(made.h_front, timing->h_front);
+		TEST_ASSERT_EQUAL(made.h_positive, timing->h_positive);
+	}
+	TEST_ASSERT_NULL(video_mode_timing(VIDEO_MODE_FIXED_COUNT));
 	TEST_ASSERT_NULL(video_mode_timing(VIDEO_MODE_COUNT));
 }
 

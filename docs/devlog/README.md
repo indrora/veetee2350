@@ -47,6 +47,7 @@ was learned.
 41. [Eight megabytes of somewhere else: hw2's PSRAM](041-psram.md)
 42. [The monitor's modes, the ones a 372 MHz clock can reach](042-monitor-modes.md)
 43. [Modes made for the monitor, and a capture box that says yes to everything](043-generated-modes.md)
+44. [A named list, a timing line, and saying no with arithmetic](044-mode-list.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`

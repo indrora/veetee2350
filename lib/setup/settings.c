@@ -183,7 +183,7 @@ settings_valid(const struct settings *settings)
 	    settings->version == SETTINGS_VERSION &&
 	    settings->size == sizeof(*settings) &&
 	    settings->scheme < SCHEME_COUNT &&
-	    settings->resolution < VIDEO_MODE_COUNT &&
+	    video_mode_exists(settings->resolution) &&
 	    mode_size_ok(settings) &&
 	    settings->term_size < SIZE_COUNT &&
 	    settings->emulation < EMU_COUNT &&
@@ -256,6 +256,9 @@ fields_end(unsigned version)
 		return offsetof(struct settings, replay_newlines) + 1;
 	case 13:
 		return offsetof(struct settings, line_flow) + 1;
+	case 14:
+		return offsetof(struct settings, monitor_height) +
+		    sizeof(((struct settings *)0)->monitor_height);
 	default:
 		return 0;
 	}
@@ -283,6 +286,15 @@ settings_upgrade(struct settings *out, const void *raw)
 
 	settings_defaults(out);
 	memcpy(out, raw, fields_end(old->version));
+	/*
+	 * Version 14 numbered the monitor slots 10 to 15, straight after
+	 * its ten fixed modes; they now start at VIDEO_MODE_MONITOR_0, so
+	 * that a new fixed mode can't take a saved slot's number again.
+	 */
+	if (old->version == 14 && out->resolution >= 10 &&
+	    out->resolution < 16)
+		out->resolution = (uint8_t)(out->resolution - 10 +
+		    VIDEO_MODE_MONITOR_0);
 	settings_seal(out);		/* this version's magic, size, crc */
 	return settings_valid(out);
 }

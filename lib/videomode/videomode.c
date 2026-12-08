@@ -29,6 +29,8 @@ static struct slot slots[VIDEO_MONITOR_SLOTS];
  *   800x600 and the two 1024x768: CVT reduced blanking, as
  *     videomode_fit makes it (a test holds 800x600 to that); the back
  *     porch padded so the frame rate comes out round (devlog 042).
+ *   854x480 (FWVGA), 1024x576 (WSVGA), 1280x800 (WXGA): likewise
+ *     (devlog 044). None of the three has been seen on a monitor.
  */
 static const struct video_timing fixed_timing[VIDEO_MODE_FIXED_COUNT] = {
 	[VIDEO_MODE_640x480] = {16, 96, 48, 640, 10, 2, 33, 480,
@@ -51,6 +53,14 @@ static const struct video_timing fixed_timing[VIDEO_MODE_FIXED_COUNT] = {
 	    true, false, 372'000},
 	[VIDEO_MODE_1024x768_30] = {48, 32, 80, 1024, 3, 4, 36, 768,
 	    true, false, 288'000},
+	/* These three are videomode_fit's, untouched (a test says so):
+	 * 60 Hz at 31.2 MHz; then the most 37.2 MHz gives, 53 and 32. */
+	[VIDEO_MODE_854x480] = {48, 32, 80, 854, 3, 10, 20, 480,
+	    true, false, 312'000},
+	[VIDEO_MODE_1024x576] = {48, 32, 80, 1024, 3, 5, 7, 576,
+	    true, false, 372'000},
+	[VIDEO_MODE_1280x800] = {48, 32, 80, 1280, 3, 6, 6, 800,
+	    true, false, 372'000},
 };
 
 /*

@@ -25,6 +25,12 @@
  *   800x600 @60     360 MHz   9600    ~5450   ~4550
  *   1024x768 @40    372 MHz  11840    ~6950   ~5850
  *   1024x768 @30    288 MHz  11840    ~6950   ~5850
+ *   854x480 @60     312 MHz  10140    ~5800   ~4850
+ *   1024x576 @53    372 MHz  11840    ~6950   ~5850
+ *   1280x800 @32    372 MHz  14400    ~8700   ~7300
+ * (From 800x600 down the costs are scaled from the per-pixel figures,
+ * not measured; and the encode column is the PIO driver's. HSTX encodes
+ * in hardware.)
  *
  * 640x480 @72 is VESA's (31.5 MHz pixel clock, 832 x 520 total): the
  * same picture with 25% more CPU, at 1.25 V. It's the default since
@@ -72,11 +78,20 @@ enum video_mode_id {
 	VIDEO_MODE_800x600,
 	VIDEO_MODE_1024x768_40,
 	VIDEO_MODE_1024x768_30,
+	VIDEO_MODE_854x480,	/* FWVGA */
+	VIDEO_MODE_1024x576,	/* WSVGA, the 16:9 one */
+	VIDEO_MODE_1280x800,	/* WXGA */
 	VIDEO_MODE_FIXED_COUNT,
-	/* Monitor slots (lib/videomode): ids, with no table entry here. */
-	VIDEO_MODE_MONITOR_0 = VIDEO_MODE_FIXED_COUNT,
+	/*
+	 * Monitor slots (lib/videomode): ids, with no table entry here.
+	 * They start well clear of the fixed ids, so that appending a
+	 * fixed mode never renumbers a slot somebody has saved. The ids
+	 * between are nothing (video_mode_exists()).
+	 */
+	VIDEO_MODE_MONITOR_0 = 24,
 	VIDEO_MODE_COUNT = VIDEO_MODE_MONITOR_0 + 6
 };
+static_assert(VIDEO_MODE_FIXED_COUNT <= VIDEO_MODE_MONITOR_0);
 
 #define VIDEO_MONITOR_SLOTS	(VIDEO_MODE_COUNT - VIDEO_MODE_MONITOR_0)
 /* Ids are bits of a uint32_t in places (the modes on trial), and one
@@ -105,6 +120,9 @@ static const struct video_mode video_modes_fixed[VIDEO_MODE_FIXED_COUNT] = {
 	[VIDEO_MODE_1024x768_40] = {"1024x768 @ 40 Hz", 1024, 768, 40},
 	[VIDEO_MODE_1024x768_30] = {"1024x768 @ 30 Hz (low clock)", 1024,
 	    768, 30},
+	[VIDEO_MODE_854x480] = {"854x480 @ 60 Hz", 854, 480, 60},
+	[VIDEO_MODE_1024x576] = {"1024x576 @ 53 Hz", 1024, 576, 53},
+	[VIDEO_MODE_1280x800] = {"1280x800 @ 32 Hz", 1280, 800, 32},
 };
 
 /* The order SET-UP lists them in (the enum's is storage order). */
@@ -113,12 +131,15 @@ static const uint8_t video_mode_order[VIDEO_MODE_FIXED_COUNT] = {
 	VIDEO_MODE_640x480_72,
 	VIDEO_MODE_720x480,
 	VIDEO_MODE_800x480,
+	VIDEO_MODE_854x480,
 	VIDEO_MODE_800x600,
 	VIDEO_MODE_960x540,
+	VIDEO_MODE_1024x576,
 	VIDEO_MODE_1024x768_40,
 	VIDEO_MODE_1024x768_30,
 	VIDEO_MODE_1280x720,
 	VIDEO_MODE_1280x720_24,
+	VIDEO_MODE_1280x800,
 };
 
 #endif /* VIDEO_MODES_H */

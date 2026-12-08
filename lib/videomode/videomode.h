@@ -84,6 +84,14 @@ video_mode_is_monitor(unsigned id)
 	return id >= VIDEO_MODE_MONITOR_0 && id < VIDEO_MODE_COUNT;
 }
 
+/* Is `id` a mode at all: a fixed one or a monitor slot (even an empty
+ * one), not one of the unused numbers between? */
+static inline bool
+video_mode_exists(unsigned id)
+{
+	return id < VIDEO_MODE_FIXED_COUNT || video_mode_is_monitor(id);
+}
+
 /*
  * Mode `id`: never nullptr. An id out of range gives 640x480 @ 60; a
  * monitor slot with nothing in it has width 0 and must not be offered.

@@ -2147,7 +2147,8 @@ app_init(void)
 			settings_set_mode(&settings, VIDEO_MODE_640x480);
 	}
 	bool try_it = !fell_back && trying >= 0 &&
-	    trying < VIDEO_MODE_COUNT && trying != settings.resolution;
+	    video_mode_exists((unsigned)trying) &&
+	    trying != settings.resolution;
 	/*
 	 * A monitor mode on trial crossed the restart as a slot number
 	 * only. What is in that slot is the monitor's to say, so ask it
