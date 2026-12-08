@@ -149,4 +149,16 @@ void	board_led(bool on);
 /* Restart the chip (e.g. to apply a new video mode). Does not return. */
 [[noreturn]] void board_reboot(void);
 
+/*
+ * Restart, handing the next boot one small number (0-31) that it gets
+ * from board_boot_trial() and the boot after it does not: for trying
+ * something that may not work (a video mode the monitor never said it
+ * takes) without writing it anywhere that lasts. Kept in a watchdog
+ * scratch register, so it is gone after a power cycle, and
+ * board_boot_trial() refuses it after a watchdog time-out. -1: this
+ * boot wasn't asked to try anything. Valid after board_boot_begin().
+ */
+[[noreturn]] void board_reboot_trying(unsigned value);
+int	board_boot_trial(void);
+
 #endif /* HAL_BOARD_H */

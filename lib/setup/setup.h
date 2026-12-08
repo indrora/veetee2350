@@ -132,6 +132,8 @@ struct setup {
 	unsigned	 page;		/* enum setup_page */
 	unsigned	 selected;	/* enum setup_item, on `page` */
 	unsigned	 running_resolution;	/* mode the hardware is in now */
+	/* Bit n: video mode n is taken on trial (setup_set_trial_modes). */
+	uint32_t	 trial_modes;
 	bool		 editing;	/* typing into the answerback field */
 	unsigned	 scroll;	/* first item shown (short screens) */
 	/* The Hotkeys page: a list of tools, Enter to press a new key. */
@@ -150,6 +152,16 @@ struct setup {
 void	setup_begin(struct setup *setup, const struct settings *current,
 	    struct grid *grid, const struct font *font,
 	    unsigned running_resolution);
+
+/*
+ * Which video modes (bit n: enum video_mode_id n) the monitor hasn't
+ * said it takes. SET-UP still offers them all; it says of these that
+ * the restart will ask whether to keep the mode. The asking itself is
+ * the caller's (app.c). None, until this is called.
+ */
+void	setup_set_trial_modes(struct setup *setup, uint32_t modes);
+/* Would saving this SET-UP's video mode start such a trial? */
+bool	setup_mode_on_trial(const struct setup *setup);
 
 /*
  * Handle one key; redraws as needed. F4 saves and leaves; F3 and Esc

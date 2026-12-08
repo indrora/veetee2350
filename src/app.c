@@ -66,6 +66,7 @@ static_assert(sizeof(struct settings) <= FLASHCFG_MAX);
 #define BOOT_HEALTHY_MS		60000	/* then the crash count clears */
 #define CRASHES_MAX		2	/* in a row: boot with factory defaults */
 #define VISUAL_BELL_MS		100
+#define TRIAL_MS		15000	/* to say "keep this video mode" */
 #define SPLASH_MS		3000	/* the boot splash, from first picture */
 
 /*
@@ -171,6 +172,16 @@ static struct cell setup_cells[SETUP_COLS * SETUP_ROWS];
 static char problems[512];
 static size_t problems_len;
 static bool in_config_error;
+/*
+ * A video mode on trial (see "trying a video mode" below): this boot
+ * runs in it, flash still holds trial_previous, and the screen asks
+ * whether to keep it until trial_until.
+ */
+static bool in_trial;
+static uint8_t trial_previous;
+static uint32_t trial_until;
+/* The monitor as its EDID describes it; all zeroes if it gave none. */
+static struct edid_info monitor;
 
 /*
  * The boot splash (lib/render/splash.h): a 256x256 test card for the first
@@ -296,6 +307,108 @@ dismiss_config_error(void)
 
 	in_config_error = false;
 	term_feed(&term, (const uint8_t *)clear, sizeof(clear) - 1);
+}
+
+/* --- trying a video mode ---------------------------------------------- */
+
+/*
+ * A monitor's EDID lists modes it promises to show. Ours are mostly not
+ * on such lists (800x480, 960x540), and a monitor often shows a mode it
+ * never mentioned, so SET-UP offers every mode; but one the monitor
+ * didn't list is only tried, the way a PC changes resolution:
+ *
+ *   1. Saving in SET-UP writes everything except the new mode, and
+ *      restarts with the mode in a register that lasts one restart
+ *      (board_reboot_trying). Flash still says the old mode.
+ *   2. This boot runs in the new mode and asks: Enter keeps it (only
+ *      now is it written), any other key or TRIAL_MS of silence
+ *      restarts, which is back to the old mode because nothing else
+ *      was ever stored.
+ *
+ * So every way of it going wrong ends in the old mode with no code
+ * running to get there: a black screen and no keypress, a monitor that
+ * shows garbage, pulling the plug, a crash in the new mode (the
+ * register isn't honoured after a watchdog reset). The price is that an
+ * unconfirmed mode lasts exactly one boot.
+ *
+ * Which modes are tried: all the monitor didn't list, i.e. all of them
+ * when it gave no EDID, except 640x480 @ 60, which every DVI and HDMI
+ * sink must take and which is where a factory reset lands anyway.
+ */
+static uint32_t
+trial_modes(void)
+{
+	uint32_t modes = 0;
+
+	for (unsigned id = 0; id < VIDEO_MODE_COUNT; id++) {
+		const struct video_mode *mode = &video_modes[id];
+		if (id != VIDEO_MODE_640x480 && !edid_lists_mode(&monitor,
+		    mode->width, mode->height, mode->refresh_hz))
+			modes |= 1u << id;
+	}
+	return modes;
+}
+
+/* The question, over the whole screen; the last row counts down. */
+static void
+show_trial(void)
+{
+	char text[512];
+	int len = snprintf(text, sizeof(text),
+	    "\x1b[?25l\x1b[0;1;97;44m\x1b[2J\x1b[H\r\n"
+	    "\x1b#3  New video mode\r\n"
+	    "\x1b#4  New video mode\r\n\x1b[22m\r\n"
+	    "  %s\r\n"
+	    "  The monitor doesn't list this mode, so it is on trial.\r\n"
+	    "\r\n"
+	    "  \x1b[1mPress Enter to keep it.\x1b[22m\r\n"
+	    "\r\n"
+	    "  Any other key, or no key, goes back to\r\n"
+	    "  %s.\r\n",
+	    video_modes[running_resolution].name,
+	    video_modes[trial_previous].name);
+
+	term_feed(&term, (const uint8_t *)text, (size_t)len);
+}
+
+static void
+end_trial(bool keep)
+{
+	static const char clear[] = "\x1b[0m\x1b[2J\x1b[H\x1b[?25h";
+
+	if (VEETEE_DEBUG_BUILD)
+		usbio_printf("[trial] %s %s\r\n", keep ? "kept" : "left",
+		    video_modes[running_resolution].name);
+	if (keep) {
+		/* settings is what flash holds, but for the mode. */
+		settings_seal(&settings);
+		keep = flashcfg_write(&settings, sizeof(settings));
+	}
+	if (!keep)
+		board_reboot();		/* flash never heard of it */
+	in_trial = false;
+	term_feed(&term, (const uint8_t *)clear, sizeof(clear) - 1);
+	show_config_problems();		/* if any were waiting behind us */
+}
+
+static void
+poll_trial(void)
+{
+	static uint32_t shown;
+
+	if (!in_trial || splash_up)
+		return;
+	uint32_t now = now_ms();
+	if ((int32_t)(trial_until - now) <= 0)
+		end_trial(false);
+	uint32_t seconds = (trial_until - now + 999) / 1000;
+	if (seconds != shown) {
+		char text[48];
+		int len = snprintf(text, sizeof(text),
+		    "\x1b[13;3HGoing back in %2lu s ", (unsigned long)seconds);
+		term_feed(&term, (const uint8_t *)text, (size_t)len);
+		shown = seconds;
+	}
 }
 
 /* --- settings --------------------------------------------------------- */
@@ -443,14 +556,13 @@ static uint32_t feed_passes, feed_idle_passes;
  * (about 100 characters, 9 ms at this speed).
  */
 /*
- * The monitor, as its EDID describes it (lib/edid), read once at boot.
- * Nothing acts on this yet: it is shown (the boot banner, the stats
- * log), and choosing video modes from it is the next step
- * (docs/plan-board-split.md). monitor_state says how the read went.
+ * Reading the monitor's EDID (`monitor`, with the state above), once at
+ * boot. It is shown (the boot banner, the stats log) and it decides
+ * which video modes are only tried ("trying a video mode").
+ * monitor_state says how the read went.
  * The raw blocks are kept for the stats log to dump, so a monitor that
  * parses oddly can become a test case (test/test_edid).
  */
-static struct edid_info monitor;
 static const char *monitor_state = "not read";
 static uint8_t monitor_raw[2][EDID_BLOCK_SIZE];
 static uint8_t monitor_raw_blocks;
@@ -706,6 +818,7 @@ enter_setup(void)
 	setup_grid.border2 = grid_dup565(grid_rgb565(16, 40, 120));
 	setup_begin(&setup, &settings, &setup_grid, &term.font,
 	    running_resolution);
+	setup_set_trial_modes(&setup, trial_modes());
 	/*
 	 * Shown first, so the card scan's progress is visible. Laid out
 	 * afresh, not just swapped in (render_set_grid): SET-UP's grid can
@@ -750,8 +863,12 @@ leave_setup(bool apply)
 	 * the restart comes back in it. Leaving never saves by itself; it
 	 * used to, for a new mode, until that caught the user out.
 	 */
-	if (settings.resolution != running_resolution)
+	if (settings.resolution != running_resolution) {
+		/* On trial: flash kept the old mode (save_work). */
+		if (trial_modes() >> settings.resolution & 1u)
+			board_reboot_trying(settings.resolution);
 		board_reboot();
+	}
 
 	/*
 	 * Paused again while settings apply: a font or size change rebuilds
@@ -767,6 +884,23 @@ leave_setup(bool apply)
 }
 
 /* Carry out what SET-UP asked for (a key, or a BOOTSEL tap). */
+/*
+ * Write SET-UP's settings to flash. All of them but one: a video mode
+ * that is to be tried first ("trying a video mode", above) is not
+ * stored until the trial is confirmed, so the record keeps the mode
+ * that is saved now.
+ */
+static bool
+save_work(void)
+{
+	struct settings record = setup.work;
+
+	if (setup_mode_on_trial(&setup))
+		record.resolution = settings.resolution;
+	settings_seal(&record);
+	return flashcfg_write(&record, sizeof(record));
+}
+
 static void
 setup_act(enum setup_action action)
 {
@@ -780,16 +914,14 @@ setup_act(enum setup_action action)
 		leave_setup(false);
 		break;
 	case SETUP_SAVE_EXIT:
-		settings_seal(&setup.work);
-		if (!flashcfg_write(&setup.work, sizeof(setup.work))) {
+		if (!save_work()) {
 			setup_message(&setup, "Save FAILED.");
 			break;
 		}
 		leave_setup(true);
 		break;
 	case SETUP_SAVE:
-		settings_seal(&setup.work);
-		if (flashcfg_write(&setup.work, sizeof(setup.work))) {
+		if (save_work()) {
 			setup_saved(&setup);
 			setup_message(&setup, "Saved. Applied on exit.");
 		} else {
@@ -1145,12 +1277,16 @@ handle_key(const struct key_event *key)
 		 * "does nothing" (devlog 027). */
 		char name[24];
 		keys_name(key->code, key->byte, key->mods, name, sizeof(name));
-		usbio_printf("[key] %s -> %s\r\n", name, in_config_error ?
-		    "config error" : in_setup ? "set-up" : in_menu ? "menu" :
+		usbio_printf("[key] %s -> %s\r\n", name, in_trial ?
+		    "mode trial" : in_config_error ? "config error" : in_setup ? "set-up" : in_menu ? "menu" :
 		    in_picker ? "picker" : hotkey_tool(key) >= 0 ? "hotkey" :
 		    replay_sd_active() ? "replay" : "host");
 	}
-	if (in_config_error) {
+	if (in_trial) {
+		/* Not during the splash: the question isn't on screen. */
+		if (!splash_up)
+			end_trial(key->code == KEY_ENTER);
+	} else if (in_config_error) {
 		dismiss_config_error();
 	} else if (in_setup) {
 		setup_handle(key);
@@ -1325,7 +1461,9 @@ poll_bootsel(void)
 	switch (button_sample(&bootsel, bootsel_down(false), now_ms(),
 	    &left_ms)) {
 	case BUTTON_TAP:
-		if (in_config_error)
+		if (in_trial)
+			end_trial(false);	/* "any other key" */
+		else if (in_config_error)
 			dismiss_config_error();
 		else if (in_setup)
 			setup_act(setup_exit(&setup));	/* asks, if changed */
@@ -1338,6 +1476,8 @@ poll_bootsel(void)
 		 * SET-UP for it if need be. If that fails (no memory) the
 		 * reset still happens, just without a countdown.
 		 */
+		if (in_trial)
+			end_trial(false);
 		if (!in_setup) {
 			if (in_config_error)
 				dismiss_config_error();
@@ -1562,6 +1702,17 @@ app_init(void)
 	bool fell_back = crashes >= CRASHES_MAX;
 	if (fell_back)
 		settings_defaults(&settings);
+	/*
+	 * Asked to try a video mode for this boot only ("trying a video
+	 * mode", above)? Never on the boot that fell back to defaults.
+	 */
+	int trying = board_boot_trial();
+	if (!fell_back && trying >= 0 && trying < VIDEO_MODE_COUNT &&
+	    trying != settings.resolution) {
+		in_trial = true;
+		trial_previous = settings.resolution;
+		settings.resolution = (uint8_t)trying;
+	}
 	running_resolution = settings.resolution;
 	const struct video_mode *mode = &video_modes[running_resolution];
 	render_set_screen(&render, mode->width, mode->height);
@@ -1649,7 +1800,13 @@ app_init(void)
 		if (crash[0] != '\0')
 			config_problem("Last crash", crash);
 	}
-	show_config_problems();
+	if (in_trial) {
+		/* The question first; problems wait their turn (end_trial). */
+		trial_until = now_ms() + SPLASH_MS + TRIAL_MS;
+		show_trial();
+	} else {
+		show_config_problems();
+	}
 }
 
 /*
@@ -1744,8 +1901,9 @@ app_poll(void)
 	/* Host output waits while the Configuration Error is showing, and
 	 * while a replay has the screen (it stays in the USB buffers). */
 	board_stage(STAGE_FEED_LINE);
-	if (!in_config_error && !replay_sd_active())
+	if (!in_config_error && !in_trial && !replay_sd_active())
 		feed_line();
+	poll_trial();
 	/* On the UART, what a program sends the idle CDC port goes
 	 * nowhere: drain it rather than let it back up into the host. */
 	if (line_on_uart) {

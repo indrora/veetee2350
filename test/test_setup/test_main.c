@@ -266,6 +266,25 @@ test_size_resolution(void)
 	TEST_ASSERT_EQUAL(43, rows);
 }
 
+/*
+ * Modes the monitor doesn't list are still offered; SET-UP knows which
+ * they are so it can say the restart will ask (the asking is app.c's).
+ */
+static void
+test_trial_modes(void)
+{
+	press(KEY_ENTER, 0);		/* Display: on Resolution */
+	TEST_ASSERT_FALSE(setup_mode_on_trial(&setup));
+	setup_set_trial_modes(&setup, 1u << VIDEO_MODE_640x480_72 |
+	    1u << VIDEO_MODE_640x480);
+	/* The running mode is never on trial, whatever the mask says. */
+	TEST_ASSERT_FALSE(setup_mode_on_trial(&setup));
+	press(KEY_RIGHT, 0);		/* 640x480 @ 72: in the mask */
+	TEST_ASSERT_TRUE(setup_mode_on_trial(&setup));
+	press(KEY_RIGHT, 0);		/* 720x480: not in it */
+	TEST_ASSERT_FALSE(setup_mode_on_trial(&setup));
+}
+
 /* --- applying options to the terminal -------------------------------- */
 
 static char reply[64];
@@ -771,6 +790,7 @@ main(void)
 	RUN_TEST(test_emulation_presets);
 	RUN_TEST(test_answerback_editing);
 	RUN_TEST(test_size_resolution);
+	RUN_TEST(test_trial_modes);
 	RUN_TEST(test_term_configure);
 	RUN_TEST(test_base16);
 	RUN_TEST(test_card_lists);

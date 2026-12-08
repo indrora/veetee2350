@@ -187,6 +187,28 @@ static volatile uint32_t ring_head;	/* lines produced, written by core 0 */
 static volatile uint32_t ring_tail;	/* lines consumed, written by core 1 */
 static unsigned produce_line;		/* core 0 only: next scanline index */
 
+/*
+ * Catching up. When core 1 finds no line for the row it is on, the
+ * producer has lost its place: core 0 had interrupts masked for longer
+ * than the ring lasts (a flash erase is ~45 ms, three frames). Left to
+ * itself the producer would render every line it missed, in order, for
+ * core 1 to throw each away; and that burst is long enough to trip the
+ * slice valve below, which masks the render IRQ until the main loop
+ * calls video_poll(). If the main loop is at that moment waiting for
+ * the renderer to move (render_pause after a save in SET-UP), nothing
+ * ever moves again. That hung every save-and-restart on this driver
+ * until the watchdog bit (devlog 038).
+ *
+ * So core 1 says where it is instead: resync_row is a row a little
+ * ahead of scanout, resync_wanted asks the producer to continue from
+ * there. Written by core 1, taken by core 0; the row is written before
+ * the flag, and a stale row costs only another starved line and another
+ * request.
+ */
+#define RESYNC_AHEAD	2		/* rows: time to render the first */
+static volatile uint16_t resync_row;
+static volatile bool resync_wanted;
+
 /* Set by core 1 once it only waits for interrupts, all of it in SRAM
  * (tools/core1_audit.py checks that on every build). */
 static volatile bool core1_in_ram_loop;
@@ -275,6 +297,14 @@ static bool __not_in_flash_func(produce_lines)(bool sliced)
 	while (ring_head - ring_tail < RING_LINES) {
 		if (sliced && m33_hw->dwt_cyccnt - entry > slice_cycles)
 			return false;
+		if (resync_wanted) {
+			/* Lost our place: go to where scanout is (above).
+			 * The grid is being read wherever that is. */
+			resync_wanted = false;
+			__dmb();
+			produce_line = resync_row;
+			in_gap = false;
+		}
 		/* The grid is about to be read again: the gap is over. */
 		if (produce_line == LEAD_LINES)
 			in_gap = false;
@@ -397,6 +427,12 @@ take_line(unsigned slot, unsigned row)
 		seq++;
 	if (seq == head) {
 		live_stats.starved = live_stats.starved + 1;
+		/* Tell the producer where we are (resync_row, above). The
+		 * frame's last rows aren't worth chasing: start the next. */
+		resync_row = (uint16_t)(row + RESYNC_AHEAD < active_height ?
+		    row + RESYNC_AHEAD : 0);
+		__dmb();
+		resync_wanted = true;
 	} else {
 		const uint32_t *from =
 		    (const uint32_t *)ring[seq & (RING_LINES - 1)];

@@ -392,4 +392,20 @@ buys (more Sixel pages, scrollback, colour depth).
   unlisted mode safe to offer (range limits, the TMDS ceiling, a
   confirm-or-revert in SET-UP?), and what to do when there is no EDID
   at all. Then HPD and a re-read on hot-plug.
+- 2026-12-07: **unlisted modes are offered on trial** (devlog 038; the
+  user's call: offer everything, confirm or revert). The untried mode
+  crosses one restart in a watchdog scratch register and reaches flash
+  only on Enter. Both ways seen on hw2. Found on the way: the HSTX
+  driver hung every save-and-restart until the watchdog (catch-up
+  burst after a flash erase, slice valve, `render_pause`); the
+  producer now resyncs to scanout's row. Five of seven modes seen on
+  HSTX; 960x540 and 1280x720 @ 30 not yet.
+
+  Latent, both drivers: `render_pause` waits for a renderer that may
+  have yielded to the main loop it is called from.
+- TODO (user, 2026-12-07): **use the splash's three seconds.** The EDID
+  read already happens behind it. Move what else can go there: USB
+  host bring-up and keyboard enumeration, the card scan, anything that
+  now delays the first prompt; and don't end the splash early on a
+  fixed timer if those are still running.
 

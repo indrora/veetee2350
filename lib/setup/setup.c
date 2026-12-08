@@ -149,8 +149,10 @@ format_value(const struct setup *setup, unsigned item, char *out, size_t len)
 	switch (item) {
 	case ITEM_RESOLUTION:
 		snprintf(out, len, "%s%s", mode->name,
-		    work->resolution != setup->running_resolution ?
-		    "  (restarts when saved)" : "");
+		    work->resolution == setup->running_resolution ? "" :
+		    setup_mode_on_trial(setup) ?
+		    "  (restarts, then asks to keep)" :
+		    "  (restarts when saved)");
 		break;
 	case ITEM_FONT: {
 		unsigned cols, rows;
@@ -995,6 +997,20 @@ bool
 setup_dirty_reset(const struct setup *setup)
 {
 	return setup->work.resolution != setup->baseline.resolution;
+}
+
+void
+setup_set_trial_modes(struct setup *setup, uint32_t modes)
+{
+	setup->trial_modes = modes;
+	setup_draw(setup);
+}
+
+bool
+setup_mode_on_trial(const struct setup *setup)
+{
+	return setup->work.resolution != setup->running_resolution &&
+	    (setup->trial_modes >> setup->work.resolution & 1u) != 0;
 }
 
 void

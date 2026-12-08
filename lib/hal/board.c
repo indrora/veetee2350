@@ -48,7 +48,9 @@ void __no_inline_not_in_flash_func(board_flash_timing)(uint32_t sys_hz)
  * Watchdog scratch registers, which survive a watchdog reset:
  *
  *   [0]  BOOT_MAGIC: the rest is ours, not left over from power-on
- *   [1]  crashes in a row (CRASH_COUNT), FAULT_VALID, HANG_VALID
+ *   [1]  crashes in a row (CRASH_COUNT), FAULT_VALID, HANG_VALID, and
+ *        a value handed across one deliberate restart (TRIAL_VALID,
+ *        TRIAL_VALUE: board_reboot_trying)
  *   [2]  PC of the HardFault, or sampled inside the hang
  *   [3]  LR, likewise
  *   [4]  breadcrumbs (board.h, BOARD_CRUMB_*)
@@ -62,7 +64,12 @@ void __no_inline_not_in_flash_func(board_flash_timing)(uint32_t sys_hz)
 #define WATCHDOG_MS	8000
 #define FAULT_VALID	0x80000000u
 #define HANG_VALID	0x40000000u
-#define CRASH_COUNT	0x3fffffffu
+#define TRIAL_VALID	0x20000000u
+#define TRIAL_VALUE	0x1f000000u
+#define TRIAL_SHIFT	24
+#define CRASH_COUNT	0x00ffffffu
+
+static int boot_trial = -1;	/* board_boot_trial() */
 
 /*
  * HardFault: record where it happened, then spin until the watchdog resets
@@ -136,11 +143,24 @@ board_boot_begin(void)
 
 	if (timed_out && ours)
 		crashes = (flags & CRASH_COUNT) + 1;
+	/*
+	 * Only from a restart we asked for. After a watchdog time-out the
+	 * value is stale at best, and at worst it is the very thing that
+	 * hung us. Rewriting [1] below forgets it either way: one boot.
+	 */
+	if (ours && !timed_out && (flags & TRIAL_VALID))
+		boot_trial = (int)((flags & TRIAL_VALUE) >> TRIAL_SHIFT);
 	watchdog_hw->scratch[0] = BOOT_MAGIC;
 	watchdog_hw->scratch[1] = crashes;
 	watchdog_hw->scratch[4] = 0;
 	watchdog_enable(WATCHDOG_MS, true);
 	return crashes;
+}
+
+int
+board_boot_trial(void)
+{
+	return boot_trial;
 }
 
 void
@@ -259,6 +279,14 @@ board_reboot(void)
 	watchdog_reboot(0, 0, 50);
 	for (;;)
 		;
+}
+
+void
+board_reboot_trying(unsigned value)
+{
+	hw_write_masked(&watchdog_hw->scratch[1], TRIAL_VALID |
+	    (value << TRIAL_SHIFT & TRIAL_VALUE), TRIAL_VALID | TRIAL_VALUE);
+	board_reboot();
 }
 
 void __no_inline_not_in_flash_func(board_flash_timing_transition)(
