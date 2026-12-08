@@ -212,9 +212,19 @@ render_pause(struct render *render)
 	 * fresh line after our store, so nothing references the old
 	 * font/grid. (The renderer runs in a core 0 IRQ, which preempts this
 	 * loop, so this must not be called with interrupts disabled.)
+	 *
+	 * The renderer may also not be running at all: after a burst of
+	 * work (a flash save starves it for three frames, and catching up
+	 * is such a burst) the video driver's render interrupt masks itself
+	 * until the main loop calls video_poll(). We are the main loop. So
+	 * poll from here (while_paused, render.h); spinning without it hung
+	 * the board with a picture of three stale scanlines, on some saves
+	 * and font changes and not others (devlog 038, second sequel).
 	 */
-	while (render->frame == frame)
-		;
+	while (render->frame == frame) {
+		if (render->while_paused != nullptr)
+			render->while_paused();
+	}
 }
 
 /*

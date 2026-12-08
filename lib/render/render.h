@@ -157,6 +157,14 @@ struct render {
 	volatile bool	 active;	/* false: draw border only (see pause) */
 	bool		 live;		/* scanout running: pause must wait */
 	volatile uint32_t frame;	/* bumped by core 1 at line 0 */
+	/*
+	 * Called over and over while render_pause waits; may be null. The
+	 * app points it at video_poll(): the scanline callback runs from
+	 * an interrupt that can mask itself until the main loop polls
+	 * (the video drivers' slice valve), and render_pause is called
+	 * from that main loop. Without this the two wait for each other.
+	 */
+	void		(*while_paused)(void);
 	uint8_t		 line_row[RENDER_MAX_HEIGHT];	/* grid row, BORDER
 							   or STATUS */
 	uint8_t		 line_sub[RENDER_MAX_HEIGHT];	/* glyph row */

@@ -401,8 +401,9 @@ buys (more Sixel pages, scrollback, colour depth).
   producer now resyncs to scanout's row. Five of seven modes seen on
   HSTX; 960x540 and 1280x720 @ 30 not yet.
 
-  Latent, both drivers: `render_pause` waits for a renderer that may
-  have yielded to the main loop it is called from.
+  `render_pause` waited for a renderer that may have yielded to the
+  main loop it is called from: not latent, it hung about one save in
+  eight on hw2. It polls now (`render.while_paused`); both drivers.
 - TODO (user, 2026-12-07): **use the splash's three seconds.** The EDID
   read already happens behind it. Move what else can go there: USB
   host bring-up and keyboard enumeration, the card scan, anything that

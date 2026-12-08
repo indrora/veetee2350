@@ -111,6 +111,31 @@ none, 60 frames a second.
 Two bugs in a row from the same sentence in a comment, "older lines are
 dropped", which the code never quite did.
 
+## Second sequel: the deadlock the first fix only made rarer
+
+"Still breaks", said the user, and for an evening it would not break
+for me. It was the same hang as the first one, by a different door.
+
+`render_pause` spins until the renderer's frame counter moves. The
+renderer runs in an interrupt that masks itself when one entry has
+rendered for more than four line-times (the slice valve), and stays
+masked until the main loop calls `video_poll()`. `render_pause` is
+called from the main loop. If the valve has tripped when it is called,
+each waits for the other: scanout shows its three line buffers over and
+over (the vertical stripes), and eight seconds later the watchdog bites.
+
+The resync of the first fix stopped the long catch-up burst after a
+flash erase, so the valve trips far less often. But after a resync the
+producer still fills the whole ring in one entry, eight lines, and if
+those are expensive lines that is more than four line-times. Sometimes.
+On the old firmware, font change then F4, eight times by automation:
+one hang, seven clean. The plan had this down as "latent, both
+drivers". It wasn't latent.
+
+The fix: `render_pause` polls while it waits (`render.while_paused`,
+which the app points at `video_poll`; lib/render stays ignorant of the
+hal). Now nothing the main loop does can wait on a masked renderer.
+
 ## Not done
 
 - The Waveshare board. No EDID read has been tried there, so every mode

@@ -795,6 +795,7 @@ end_splash(void)
 		return;
 	splash_up = false;
 	video_set_scanline(render_scanline, &render);
+	render.while_paused = video_poll;	/* render.h: no deadlock */
 	render.live = true;
 }
 
