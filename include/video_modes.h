@@ -18,6 +18,9 @@
  *   960x540 @60     372 MHz  11040    ~6500   ~5500
  *   1280x720 @30    372 MHz  16500    ~8700   ~7300
  *   1280x720 @24    297 MHz  16500    ~8700   ~7300
+ *   800x600 @60     360 MHz   9600    ~5450   ~4550
+ *   1024x768 @40    372 MHz  11840    ~6950   ~5850
+ *   1024x768 @30    288 MHz  11840    ~6950   ~5850
  *
  * 640x480 @72 is VESA's (31.5 MHz pixel clock, 832 x 520 total): the
  * same picture with 25% more CPU, at 1.25 V. It's the default since
@@ -27,8 +30,15 @@
  * faster clock means more lines a second, not more cycles a line. What
  * grows is the main loop's share: parsing and scrolling run 25% faster.
  *
- * 800x600 @60 (400 MHz) is left out: beyond what the RP2350 sensibly
- * overclocks to. 1280x720 @30 is PicoDVI's nonstandard half-rate 720p
+ * 800x600 @60 as VESA has it (40 MHz, so 400 MHz) is left out: beyond
+ * what the RP2350 sensibly overclocks to. The 800x600 @60 here is the
+ * same picture with CVT's reduced blanking (960 x 625 total rather than
+ * 1056 x 628), which needs only 36 MHz. A CRT wouldn't take it; a flat
+ * panel has no beam to fly back and mostly does. The two 1024x768 modes
+ * are the same idea pushed further: reduced blanking and then as many
+ * frames a second as the clock allows (372 MHz: 40) or a round, gentler
+ * 30. No monitor lists those; whether one takes them is for SET-UP's
+ * trial to find out (devlog 042). 1280x720 @30 is PicoDVI's nonstandard half-rate 720p
  * (37.125 MHz pixel clock); sinks that only take CEA 720p60 won't lock.
  * 1280x720 @24 is the same frame at 29.7 MHz: the per-line budget is
  * identical (it depends only on the line length), but sysclk drops to
@@ -55,11 +65,14 @@ enum video_mode_id {
 	VIDEO_MODE_1280x720,
 	VIDEO_MODE_1280x720_24,
 	VIDEO_MODE_640x480_72,	/* appended: settings store the index */
+	VIDEO_MODE_800x600,
+	VIDEO_MODE_1024x768_40,
+	VIDEO_MODE_1024x768_30,
 	VIDEO_MODE_COUNT
 };
 
 #define VIDEO_MAX_WIDTH		1280
-#define VIDEO_MAX_HEIGHT	720
+#define VIDEO_MAX_HEIGHT	768
 
 static const struct video_mode video_modes[VIDEO_MODE_COUNT] = {
 	[VIDEO_MODE_640x480] = {"640x480 @ 60 Hz", 640, 480, 60},
@@ -70,6 +83,11 @@ static const struct video_mode video_modes[VIDEO_MODE_COUNT] = {
 	[VIDEO_MODE_1280x720_24] = {"1280x720 @ 24 Hz (low clock)", 1280, 720,
 	    24},
 	[VIDEO_MODE_640x480_72] = {"640x480 @ 72 Hz", 640, 480, 72},
+	[VIDEO_MODE_800x600] = {"800x600 @ 60 Hz (reduced blanking)", 800,
+	    600, 60},
+	[VIDEO_MODE_1024x768_40] = {"1024x768 @ 40 Hz", 1024, 768, 40},
+	[VIDEO_MODE_1024x768_30] = {"1024x768 @ 30 Hz (low clock)", 1024,
+	    768, 30},
 };
 
 /* The order SET-UP lists them in (the enum's is storage order). */
@@ -78,7 +96,10 @@ static const uint8_t video_mode_order[VIDEO_MODE_COUNT] = {
 	VIDEO_MODE_640x480_72,
 	VIDEO_MODE_720x480,
 	VIDEO_MODE_800x480,
+	VIDEO_MODE_800x600,
 	VIDEO_MODE_960x540,
+	VIDEO_MODE_1024x768_40,
+	VIDEO_MODE_1024x768_30,
 	VIDEO_MODE_1280x720,
 	VIDEO_MODE_1280x720_24,
 };

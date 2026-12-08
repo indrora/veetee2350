@@ -154,6 +154,53 @@ static struct dvi_timing timing_640x480p_72hz = {
 	.bit_clk_khz = 315000,
 };
 
+/*
+ * 800x600 at 60 Hz and 1024x768 at 40 and 30 Hz with CVT's reduced
+ * blanking: the numbers and where they come from are in video_hstx.c's
+ * table, which must match. NOT YET RUN ON THIS DRIVER. In RAM as above.
+ */
+static struct dvi_timing timing_800x600p_60hz_rb = {
+	.h_sync_polarity = true,
+	.h_front_porch = 48,
+	.h_sync_width = 32,
+	.h_back_porch = 80,
+	.h_active_pixels = 800,
+	.v_sync_polarity = false,
+	.v_front_porch = 3,
+	.v_sync_width = 4,
+	.v_back_porch = 18,
+	.v_active_lines = 600,
+	.bit_clk_khz = 360000,
+};
+
+static struct dvi_timing timing_1024x768p_40hz_rb = {
+	.h_sync_polarity = true,
+	.h_front_porch = 48,
+	.h_sync_width = 32,
+	.h_back_porch = 80,
+	.h_active_pixels = 1024,
+	.v_sync_polarity = false,
+	.v_front_porch = 3,
+	.v_sync_width = 4,
+	.v_back_porch = 10,
+	.v_active_lines = 768,
+	.bit_clk_khz = 372000,
+};
+
+static struct dvi_timing timing_1024x768p_30hz_rb = {
+	.h_sync_polarity = true,
+	.h_front_porch = 48,
+	.h_sync_width = 32,
+	.h_back_porch = 80,
+	.h_active_pixels = 1024,
+	.v_sync_polarity = false,
+	.v_front_porch = 3,
+	.v_sync_width = 4,
+	.v_back_porch = 36,
+	.v_active_lines = 768,
+	.bit_clk_khz = 288000,
+};
+
 static const struct {
 	const struct dvi_timing	*timing;
 	enum vreg_voltage	 vreg;
@@ -165,6 +212,11 @@ static const struct {
 	[VIDEO_MODE_1280x720] = {&dvi_timing_1280x720p_30hz, VREG_VOLTAGE_1_30},
 	[VIDEO_MODE_1280x720_24] = {&timing_1280x720p_24hz, VREG_VOLTAGE_1_20},
 	[VIDEO_MODE_640x480_72] = {&timing_640x480p_72hz, VREG_VOLTAGE_1_25},
+	[VIDEO_MODE_800x600] = {&timing_800x600p_60hz_rb, VREG_VOLTAGE_1_30},
+	[VIDEO_MODE_1024x768_40] = {&timing_1024x768p_40hz_rb,
+	    VREG_VOLTAGE_1_30},
+	[VIDEO_MODE_1024x768_30] = {&timing_1024x768p_30hz_rb,
+	    VREG_VOLTAGE_1_20},
 };
 
 /* The running mode's size; fixed after video_init. */

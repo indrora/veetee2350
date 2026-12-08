@@ -167,6 +167,24 @@ static const struct hstx_timing mode_hw[VIDEO_MODE_COUNT] = {
 	    true, true, 297'000, VREG_VOLTAGE_1_20},
 	[VIDEO_MODE_640x480_72] = {24, 40, 128, 640, 9, 3, 28, 480,
 	    false, false, 315'000, VREG_VOLTAGE_1_25},
+	/*
+	 * CVT reduced blanking (v1): 160 pixels of horizontal blanking
+	 * (48 front, 32 sync, 80 back), hsync positive, vsync negative
+	 * and 4 lines long for 4:3, 3 lines of front porch. The back
+	 * porch is then whatever makes the frame rate come out, never
+	 * less than CVT's 460 us of vertical blanking:
+	 *   800x600:  36.0 MHz / (960 x 625)   = 60.00 Hz, 667 us
+	 *   1024x768: 37.2 MHz / (1184 x 785)  = 40.02 Hz, 541 us
+	 *   1024x768: 28.8 MHz / (1184 x 811)  = 29.99 Hz, 1768 us
+	 * All three clocks are multiples of 12 MHz (the USB host's PIO
+	 * wants that) and exact from the crystal.
+	 */
+	[VIDEO_MODE_800x600] = {48, 32, 80, 800, 3, 4, 18, 600,
+	    true, false, 360'000, VREG_VOLTAGE_1_30},
+	[VIDEO_MODE_1024x768_40] = {48, 32, 80, 1024, 3, 4, 10, 768,
+	    true, false, 372'000, VREG_VOLTAGE_1_30},
+	[VIDEO_MODE_1024x768_30] = {48, 32, 80, 1024, 3, 4, 36, 768,
+	    true, false, 288'000, VREG_VOLTAGE_1_20},
 };
 
 /* The running mode; fixed after video_init. */

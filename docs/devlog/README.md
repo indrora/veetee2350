@@ -45,6 +45,7 @@ was learned.
 39. [Both of hw2's UARTs, and what the monitor lists](039-ports-and-monitor.md)
 40. [Previews in SET-UP, and a light that means something](040-previews-and-the-light.md)
 41. [Eight megabytes of somewhere else: hw2's PSRAM](041-psram.md)
+42. [The monitor's modes, the ones a 372 MHz clock can reach](042-monitor-modes.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`

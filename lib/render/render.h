@@ -18,9 +18,10 @@
 #include "font.h"
 #include "grid.h"
 
-/* Largest screen the renderer supports (1280x720, see video_modes.h). */
+/* Largest screen the renderer supports: the widest and the tallest of
+ * video_modes.h (1280x720 and 1024x768), not one mode. */
 #define RENDER_MAX_WIDTH	1280
-#define RENDER_MAX_HEIGHT	720
+#define RENDER_MAX_HEIGHT	768
 
 /* Every combination of enum cell_attr bits (5 bits today). */
 #define RENDER_ATTR_COMBOS	32
