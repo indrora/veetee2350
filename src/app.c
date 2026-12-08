@@ -448,8 +448,12 @@ trial_failed_notice(unsigned id, enum board_trial_end why, const char *crash)
 	snprintf(text, sizeof(text), "Still in %s, as before.",
 	    video_mode(running_resolution)->name);
 	problem_note("Nothing was saved", text);
-	/* An overclock that stops needs no post-mortem; anything else does. */
-	if (crash[0] != '\0' && !overclocked)
+	/*
+	 * An overclock that stops needs no post-mortem; anything else
+	 * does. (Debug builds always get one: where it stopped is how to
+	 * tell a chip that can't from firmware that got the clock wrong.)
+	 */
+	if (crash[0] != '\0' && (!overclocked || VEETEE_DEBUG_BUILD))
 		problem_note("Last crash", crash);
 	problems_title = "Video Mode Not Kept";
 	if (id < 32)

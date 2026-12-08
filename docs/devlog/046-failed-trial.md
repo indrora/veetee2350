@@ -1,7 +1,8 @@
 # 046: a trial that fails says so, and the crash guard that never fired
 
-No picture yet. **Not flashed:** host tests (183) and seven builds.
-The bench result that started it is real, though, and it is short:
+![The boot after a 432 MHz trial](img/046-not-kept.jpg)
+
+The bench result that started it is short:
 
 > Nothing above 372 MHz holds.
 
@@ -76,12 +77,46 @@ This matters more than the message does. An overclocked mode that was
 *kept* and later stopped at boot would have looped until somebody held
 BOOTSEL.
 
-## Not known
+## On the board
 
-- Whether any of it works on the board. In particular the time-out
-  test is read off the SDK source and the disassembly, not seen.
-- Whether 432 MHz stops the *chip* or stops *us*: flash timing, the
-  USB host's divider and the PSRAM retime all change with the clock.
-  The debug build now logs `[trial] failed: <mode>, why N; <crash>`,
-  and a fault's PC would point at ours. Until that is read, the
-  overclocked modes stay offered: the trial is doing its job.
+Flashed (`console-debug`, hw2) and driven through the automation HID,
+1024x576 @ 60 at 432 MHz, three times. Each time: a picture comes up
+at the new clock and sticks on one line repeated down the screen
+(`img/046-432-stuck.jpg`: DMA still sending, nobody rendering), goes
+black, and the next boot is the screen at the top of this page. The
+Resolution page then carries the mark:
+
+![The mode's row after it failed](img/046-resolution-mark.jpg)
+
+So a time-out or fault during a trial is seen, reported and not
+counted. What has *not* been seen: the count itself reaching 2 outside
+a trial (nothing here hangs on demand), the self-test and failed-save
+wordings, and the Waveshare board.
+
+## Chip, or us?
+
+Debug builds put the crash record on the notice. Two runs:
+
+| run | PC | which is | LR in |
+| --- | --- | --- | --- |
+| 1 | `0x20018170` | the address of `running_resolution` | `tuh_rhport_init` |
+| 2 | `0x20025884` | the address of `in_trial` | `edid_parse_base` |
+
+![Run 1](img/046-fault-1.jpg)
+
+A HardFault both times, in start-up, a second or so after the clock
+change. Not the same place twice, so not one bad line of ours. But
+both PCs are the address of a *variable*: the chip tried to execute
+data, and data that code in flash had just loaded as a literal. That
+is what a misread instruction looks like, and the instructions come
+over QSPI, whose timing we set ourselves from the clock
+(`board_flash_timing`: divider 4 and 108 MHz on the wire at 432, a
+tighter RX delay than the 124 MHz that works at 372). It is also what
+a core past its limit at 1.30 V looks like. Two samples don't tell
+those apart.
+
+The experiment that would: the same trial with the flash divider one
+step slower above 372 MHz (86 MHz on the wire), or the existing
+`VEETEE_FLASH_PROBE` build run at 432. If the faults stop, the
+overclocked modes are ours to fix. If not, they come out. Until then
+they stay offered: the trial is doing its job, and now says so.

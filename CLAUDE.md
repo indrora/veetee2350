@@ -49,7 +49,8 @@
   `lib/render/splash_image.c` whenever the PNG changed.
 - Check the screen: `ffmpeg -f avfoundation -framerate 30 -pixel_format uyvy422
   -i "EVGA XR1 Lite Capture Box Video" -frames:v 1 capture.jpg` from the user's Terminal panel (needs camera
-  permission the agent sandbox lacks).
+  permission the agent sandbox lacks). The Genki card is `-i "ShadowCast 2"` with no `-pixel_format`;
+  whichever is on the bench.
 - Keep the devlog: every micro-milestone gets `docs/devlog/NNN-slug.md`
   with a capture in `docs/devlog/img/` and a short blog-style write-up,
   linked from `docs/devlog/README.md`.

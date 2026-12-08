@@ -1,9 +1,11 @@
 # 045: Resolution gets a page, and the modes that overclock
 
-No picture with this one either: the capture card is still off the
-bench, and the board is being walked through its modes by hand.
-**Nothing below has been flashed.** Host tests and seven builds only.
-What the panel looks like is the test's own print of it, further down.
+![The Resolution page on hw2](img/045-resolution-page.jpg)
+
+Written before it was flashed, from host tests and seven builds; the
+picture is from the day after, when the capture card came back. What
+became of the overclocked modes on the real chip is devlog 046: none of
+them hold.
 
 ## What was wrong
 
