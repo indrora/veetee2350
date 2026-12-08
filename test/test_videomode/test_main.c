@@ -432,7 +432,15 @@ test_interlace(void)
 	TEST_ASSERT_EQUAL(785, video_timing_frame_lines(
 	    video_mode_timing(VIDEO_MODE_1024x768_40)));
 	TEST_ASSERT_TRUE(video_mode_offered(VIDEO_MODE_1024x768I_60));
+	/* 1080i's own frame, at half its width: 1125 lines, 33.8 kHz. */
+	timing = video_mode_timing(VIDEO_MODE_960x1080I_60);
+	TEST_ASSERT_TRUE(timing->interlaced);
+	TEST_ASSERT_EQUAL(1125, video_timing_frame_lines(timing));
+	TEST_ASSERT_EQUAL(1100, timing->h_front + timing->h_sync +
+	    timing->h_back + timing->h_active);
+	TEST_ASSERT_UINT_WITHIN(200, 60'000, video_timing_millihertz(timing));
 	videomode_offer_interlace(false);
+	TEST_ASSERT_FALSE(video_mode_offered(VIDEO_MODE_960x1080I_60));
 	TEST_ASSERT_FALSE(video_mode_offered(VIDEO_MODE_1024x768I_60));
 	TEST_ASSERT_TRUE(video_mode_offered(VIDEO_MODE_1024x768_40));
 }

@@ -61,6 +61,17 @@ static const struct video_timing fixed_timing[VIDEO_MODE_FIXED_COUNT] = {
 	 */
 	[VIDEO_MODE_1024x768I_60] = {48, 32, 80, 1024, 3, 5, 131, 768,
 	    true, true, 372'000, true},
+	/*
+	 * 1080i, for grins (devlog 048). The real thing is 2200 x 1125 at
+	 * 74.25 MHz, twice the clock we have. This is CEA-861's 1080i60
+	 * with every horizontal number halved: 960 pixels of 1100 at 37.2
+	 * MHz (37.125 would be exact; ours come in 1.2 MHz steps), and the
+	 * vertical numbers untouched, 1125 lines, 2 + 5 + 15 of blanking
+	 * a field. So the syncs arrive when a 1080i sink expects them,
+	 * 33.8 kHz and 60.1 fields, and only the pixels are twice as wide.
+	 */
+	[VIDEO_MODE_960x1080I_60] = {44, 22, 74, 960, 2, 5, 15, 1080,
+	    true, true, 372'000, true},
 	[VIDEO_MODE_1024x768_30] = {48, 32, 80, 1024, 3, 4, 36, 768,
 	    true, false, 288'000},
 	/* These three are videomode_fit's, untouched (a test says so):

@@ -382,7 +382,7 @@ test_resolution_page(void)
 	TEST_ASSERT_TRUE(on_screen("EDID modes: what the monitor lists"));
 	TEST_ASSERT_TRUE(on_screen("1024x640 @ 60 Hz (overclock)"));
 	TEST_ASSERT_TRUE(on_screen("overclock, 480 MHz: asks to keep"));
-	TEST_ASSERT_TRUE(on_screen("too big: over 1280x1024"));
+	TEST_ASSERT_TRUE(on_screen("too big: over 1280x1080"));
 	TEST_ASSERT_TRUE(on_screen("1920x1080i @ 60 Hz"));
 	TEST_ASSERT_TRUE(on_screen("interlaced: not sent"));
 	TEST_ASSERT_TRUE(on_screen("52 Hz at most; slower ones in Fixed"));
@@ -1153,6 +1153,10 @@ static void
 test_resolution_release(void)
 {
 	videomode_offer_overclock(false);
+	/* The slot table is the program's, not the test's: an earlier
+	 * test's overclocked slot would still be in it. */
+	for (unsigned id = VIDEO_MODE_MONITOR_0; id < VIDEO_MODE_COUNT; id++)
+		video_mode_define(id, 0, 0, false);
 	press(KEY_ENTER, 0);		/* Display, on Resolution */
 	press(KEY_ENTER, 0);		/* its page */
 	TEST_ASSERT_EQUAL(PAGE_RESOLUTION, setup.page);

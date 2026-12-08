@@ -31,6 +31,7 @@
  *   1024x576 @60    432 MHz  11840    ~6950   ~5850   overclocked
  *   1024x768 @50    468 MHz  11840    ~6950   ~5850   overclocked
  *   1024x768i @60   372 MHz  11840    ~6950   ~5850   interlaced
+ *   960x1080i @60   372 MHz  11000    ~6520   ~5490   interlaced
  * (From 800x600 down the costs are scaled from the per-pixel figures,
  * not measured; and the encode column is the PIO driver's. HSTX encodes
  * in hardware.)
@@ -91,6 +92,7 @@ enum video_mode_id {
 	/* Interlaced: two fields a frame (videomode.h). A spike, devlog
 	 * 047: HSTX driver and debug builds only. */
 	VIDEO_MODE_1024x768I_60,
+	VIDEO_MODE_960x1080I_60,	/* 1080i at half the pixel clock */
 	VIDEO_MODE_FIXED_COUNT,
 	/*
 	 * Monitor slots (lib/videomode): ids, with no table entry here.
@@ -110,11 +112,12 @@ static_assert(VIDEO_MODE_COUNT <= 32);
 
 /*
  * The widest and the tallest picture any mode has: not one mode (the
- * widest is 1280x720, the tallest a monitor's 1280x1024). Line buffers
- * are sized by the width, the renderer's per-line tables by the height.
+ * widest is 1280x720, the tallest 960x1080i). Line buffers are sized
+ * by the width, the renderer's per-line tables by the height (two
+ * bytes a line: 1080 over 1024 cost 112 bytes).
  */
 #define VIDEO_MAX_WIDTH		1280
-#define VIDEO_MAX_HEIGHT	1024
+#define VIDEO_MAX_HEIGHT	1080
 
 static const struct video_mode video_modes_fixed[VIDEO_MODE_FIXED_COUNT] = {
 	[VIDEO_MODE_640x480] = {"640x480 @ 60 Hz", 640, 480, 60},
@@ -139,6 +142,8 @@ static const struct video_mode video_modes_fixed[VIDEO_MODE_FIXED_COUNT] = {
 	    768, 50},
 	[VIDEO_MODE_1024x768I_60] = {"1024x768i @ 60 Hz (interlaced)", 1024,
 	    768, 60},
+	[VIDEO_MODE_960x1080I_60] = {"960x1080i @ 60 Hz (interlaced)", 960,
+	    1080, 60},
 };
 
 /* The order SET-UP lists them in (the enum's is storage order). */
@@ -156,6 +161,7 @@ static const uint8_t video_mode_order[VIDEO_MODE_FIXED_COUNT] = {
 	VIDEO_MODE_1024x768_40,
 	VIDEO_MODE_1024x768_30,
 	VIDEO_MODE_1024x768I_60,
+	VIDEO_MODE_960x1080I_60,
 	VIDEO_MODE_1280x720,
 	VIDEO_MODE_1280x720_24,
 	VIDEO_MODE_1280x800,
