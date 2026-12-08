@@ -41,8 +41,11 @@ there is. The driver struct waits for a line that isn't a PL011.
 
 Tested on hw2 through a USB-TTL adapter on the 3-pin header, both
 ways: typed keys arrive at the host, the host's text arrives on the
-screen. **The RS-232 port is untested**: nothing was plugged into the
-RJ45. All that is known is that choosing it stops the header.
+screen. Then, with a cable the user wasn't sure was the right one,
+the RS-232 port on the RJ45: keys typed on the board arrived at the
+host through a USB RS-232 adapter, and the host's line came up on the
+screen (the user's eyes for that half). 115200 8N1, no flow control;
+RTS/CTS on it is still untried.
 
 Seen on the way: a UART that isn't the chosen line leaves its TX pin
 as the chip resets it, pulled low, which an adapter on the other end
@@ -66,7 +69,7 @@ the banner was written, before enumeration: usually "no device".
 
 ## Not done
 
-- RS-232 on the RJ45, with a real cable; RTS/CTS on it.
+- RTS/CTS on the RS-232 port.
 - The Waveshare board: nothing since the board split has run there,
   and this changes its `machine` too.
 - 1280x720 @ 30 on HSTX.
