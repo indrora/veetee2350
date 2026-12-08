@@ -49,6 +49,7 @@ was learned.
 43. [Modes made for the monitor, and a capture box that says yes to everything](043-generated-modes.md)
 44. [A named list, a timing line, and saying no with arithmetic](044-mode-list.md)
 45. [Resolution gets a page, and the modes that overclock](045-resolution-page.md)
+46. [A trial that fails says so, and the crash guard that never fired](046-failed-trial.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`

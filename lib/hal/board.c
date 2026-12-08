@@ -51,7 +51,11 @@ void __no_inline_not_in_flash_func(board_flash_timing)(uint32_t sys_hz)
  *   [0]  BOOT_MAGIC: the rest is ours, not left over from power-on
  *   [1]  crashes in a row (CRASH_COUNT), FAULT_VALID, HANG_VALID, and
  *        a value handed across one deliberate restart (TRIAL_VALID,
- *        TRIAL_VALUE: board_reboot_trying)
+ *        TRIAL_VALUE: board_reboot_trying). The boot that gets the
+ *        value keeps it there with TRIAL_RUNNING, so that the boot
+ *        after a trial that died can say what was being tried;
+ *        TRIAL_WHY is how it ended when it ended on purpose
+ *        (board_trial_fail)
  *   [2]  PC of the HardFault, or sampled inside the hang
  *   [3]  LR, likewise
  *   [4]  breadcrumbs (board.h, BOARD_CRUMB_*)
@@ -60,7 +64,21 @@ void __no_inline_not_in_flash_func(board_flash_timing)(uint32_t sys_hz)
  * The SDK's watchdog_reboot uses [4..7] only to reboot into a given PC,
  * which we never do (board_reboot passes 0, and it zeroes [4]). The
  * bootrom acts on [4] only if it holds 0xb007c0d3; a crumb never does.
+ *
+ * Telling a time-out from a restart somebody asked for. The SDK does it
+ * with [4]: watchdog_enable puts a magic word there (0x6ab73121), every
+ * deliberate restart overwrites it (the SDK's with 0, the bootrom's
+ * with its own), and watchdog_enable_caused_reboot() wants the word
+ * back whole. We can't use that: the crumbs live in [4]'s low bits, so
+ * since they went in (devlog 033) the word never came back whole, no
+ * time-out was ever seen as one and the crash count never left zero
+ * (found in devlog 046). So we keep the SDK's idea and only its top
+ * half: [4] is CRUMB_MARK in the high 16 bits and crumbs in the low
+ * ones. The mark is the top half of the SDK's own word, so its
+ * watchdog_enable leaves it right; a deliberate restart still wipes it.
  */
+#define CRUMB_MARK	0x6ab70000u
+#define CRUMB_MARK_MASK	0xffff0000u
 #define BOOT_MAGIC	0x56544254u	/* "VTBT" */
 #define WATCHDOG_MS	8000
 #define FAULT_VALID	0x80000000u
@@ -68,9 +86,14 @@ void __no_inline_not_in_flash_func(board_flash_timing)(uint32_t sys_hz)
 #define TRIAL_VALID	0x20000000u
 #define TRIAL_VALUE	0x1f000000u
 #define TRIAL_SHIFT	24
-#define CRASH_COUNT	0x00ffffffu
+#define TRIAL_RUNNING	0x00800000u
+#define TRIAL_WHY	0x00300000u	/* enum board_trial_end */
+#define TRIAL_WHY_SHIFT	20
+#define CRASH_COUNT	0x0000ffffu
 
 static int boot_trial = -1;	/* board_boot_trial() */
+static int failed_trial = -1;	/* board_boot_trial_failed() */
+static enum board_trial_end failed_why = BOARD_TRIAL_FINE;
 
 /*
  * HardFault: record where it happened, then spin until the watchdog resets
@@ -171,15 +194,25 @@ board_selftest(void)
 void
 board_watchdog_alert(bool on)
 {
-	/* Enabling again reloads the counter with the new time. */
+	/*
+	 * Enabling again reloads the counter with the new time. It also
+	 * writes the SDK's word over the crumbs (above): put them back.
+	 * An interrupt in between sets its bit and clears it again before
+	 * we resume, so what was true before the call is true after.
+	 */
+	uint32_t crumbs = watchdog_hw->scratch[4];
+
 	watchdog_enable(on ? BOARD_ALERT_MS : WATCHDOG_MS, true);
+	watchdog_hw->scratch[4] = crumbs;
 }
 
 unsigned
 board_boot_begin(void)
 {
 	bool ours = watchdog_hw->scratch[0] == BOOT_MAGIC;
-	bool timed_out = watchdog_enable_caused_reboot();
+	/* A watchdog reset, and nobody wiped the mark: nobody asked. */
+	bool timed_out = watchdog_hw->reason != 0 &&
+	    (watchdog_hw->scratch[4] & CRUMB_MARK_MASK) == CRUMB_MARK;
 	uint32_t flags = watchdog_hw->scratch[1];
 	unsigned crashes = 0;
 
@@ -190,7 +223,7 @@ board_boot_begin(void)
 	else if (ours && timed_out)
 		last_crash.kind = BOARD_CRASH_WATCHDOG;
 	if (last_crash.kind != BOARD_CRASH_NONE) {
-		last_crash.crumbs = watchdog_hw->scratch[4];
+		last_crash.crumbs = watchdog_hw->scratch[4] & ~CRUMB_MARK_MASK;
 		if (last_crash.kind != BOARD_CRASH_WATCHDOG) {
 			last_crash.pc = watchdog_hw->scratch[2];
 			last_crash.lr = watchdog_hw->scratch[3];
@@ -200,6 +233,29 @@ board_boot_begin(void)
 	if (timed_out && ours)
 		crashes = (flags & CRASH_COUNT) + 1;
 	/*
+	 * The last boot was trying something and didn't get to say it was
+	 * done (board_trial_over): it hung, faulted, or gave up on purpose
+	 * (board_trial_fail; a plain board_reboot is "no thanks" and leaves
+	 * TRIAL_WHY at 0). That is what a trial is for, so it is reported
+	 * as a failed trial and not held against the board: two modes this
+	 * chip can't do, tried one after the other, must not look like two
+	 * bad boots and put the session on factory defaults.
+	 */
+	if (ours && (flags & TRIAL_RUNNING)) {
+		enum board_trial_end why = (enum board_trial_end)
+		    ((flags & TRIAL_WHY) >> TRIAL_WHY_SHIFT);
+
+		if (why == BOARD_TRIAL_FINE &&
+		    (timed_out || (flags & FAULT_VALID)))
+			why = BOARD_TRIAL_CRASHED;
+		if (why != BOARD_TRIAL_FINE) {
+			failed_trial = (int)((flags & TRIAL_VALUE) >>
+			    TRIAL_SHIFT);
+			failed_why = why;
+			crashes = flags & CRASH_COUNT;
+		}
+	}
+	/*
 	 * Only from a restart we asked for. After a watchdog time-out the
 	 * value is stale at best, and at worst it is the very thing that
 	 * hung us. Rewriting [1] below forgets it either way: one boot.
@@ -208,8 +264,11 @@ board_boot_begin(void)
 		boot_trial = (int)((flags & TRIAL_VALUE) >> TRIAL_SHIFT);
 	watchdog_hw->scratch[0] = BOOT_MAGIC;
 	watchdog_hw->scratch[1] = crashes;
-	watchdog_hw->scratch[4] = 0;
+	if (boot_trial >= 0)
+		watchdog_hw->scratch[1] |= TRIAL_RUNNING |
+		    ((uint32_t)boot_trial << TRIAL_SHIFT);
 	watchdog_enable(WATCHDOG_MS, true);
+	watchdog_hw->scratch[4] = CRUMB_MARK;	/* no crumbs yet */
 	/* While the clock is still the one the chip booted on. */
 	selftest_flash_reference = selftest_flash_sum();
 	return crashes;
@@ -219,6 +278,28 @@ int
 board_boot_trial(void)
 {
 	return boot_trial;
+}
+
+int
+board_boot_trial_failed(enum board_trial_end *why)
+{
+	if (why != nullptr)
+		*why = failed_why;
+	return failed_trial;
+}
+
+void
+board_trial_over(void)
+{
+	hw_clear_bits(&watchdog_hw->scratch[1], TRIAL_RUNNING | TRIAL_WHY);
+}
+
+void
+board_trial_fail(enum board_trial_end why)
+{
+	hw_write_masked(&watchdog_hw->scratch[1],
+	    (uint32_t)why << TRIAL_WHY_SHIFT, TRIAL_WHY);
+	board_reboot();
 }
 
 void
@@ -252,6 +333,7 @@ board_stage(uint8_t stage)
 {
 	uint32_t crumbs = watchdog_hw->scratch[4];
 	watchdog_hw->scratch[4] = (crumbs & ~BOARD_CRUMB_STAGE) | stage;
+	/* (The mark in the top half rides along: see the scratch map.) */
 }
 
 /*

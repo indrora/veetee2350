@@ -274,9 +274,19 @@ now_ms(void)
 
 /* --- Configuration Error ---------------------------------------------- */
 
-/* Note a problem ("/fonts/x.psf", "not a PSF2 font") for the screen. */
+/*
+ * The screen's two kinds of news. A configuration problem: something
+ * saved can't be used and its default stands in (config_problem). A
+ * notice: something happened that the user should hear about once, and
+ * nothing is standing in for anything (problem_note; today, a video
+ * mode that failed its trial). The title and the closing words follow
+ * what is on the screen.
+ */
+static bool problems_defaulted;		/* a config_problem is listed */
+static const char *problems_title;	/* nullptr: "Configuration Error" */
+
 static void
-config_problem(const char *what, const char *why)
+problem_note(const char *what, const char *why)
 {
 	int len = snprintf(problems + problems_len,
 	    sizeof(problems) - problems_len, "  \x1b[1m%s\x1b[22m\r\n    %s\r\n",
@@ -284,6 +294,14 @@ config_problem(const char *what, const char *why)
 
 	if (len > 0 && problems_len + (size_t)len < sizeof(problems))
 		problems_len += (size_t)len;
+}
+
+/* Note a problem ("/fonts/x.psf", "not a PSF2 font") for the screen. */
+static void
+config_problem(const char *what, const char *why)
+{
+	problem_note(what, why);
+	problems_defaulted = true;
 }
 
 /*
@@ -295,21 +313,31 @@ config_problem(const char *what, const char *why)
 static void
 show_config_problems(void)
 {
-	static const char head[] =
-	    "\x1b[?25l\x1b[0;1;97;41m\x1b[2J\x1b[H\r\n"
-	    "\x1b#3  Configuration Error\r\n"
-	    "\x1b#4  Configuration Error\r\n\x1b[22m\r\n";
-	static const char tail[] =
+	static const char defaulted[] =
 	    "\r\n  Using the defaults for these instead. Saved settings are\r\n"
-	    "  unchanged until you save in SET-UP.\r\n\r\n"
-	    "  \x1b[1mPress any key to continue.\x1b[22m";
+	    "  unchanged until you save in SET-UP.\r\n";
+	static const char tail[] =
+	    "\r\n  \x1b[1mPress any key to continue.\x1b[22m";
+	const char *title = problems_title != nullptr ? problems_title :
+	    "Configuration Error";
+	char head[128];
+	int len;
 
 	if (problems_len == 0)
 		return;
-	term_feed(&term, (const uint8_t *)head, sizeof(head) - 1);
+	/* Double height: the same line twice, top halves then bottoms. */
+	len = snprintf(head, sizeof(head),
+	    "\x1b[?25l\x1b[0;1;97;41m\x1b[2J\x1b[H\r\n"
+	    "\x1b#3  %s\r\n\x1b#4  %s\r\n\x1b[22m\r\n", title, title);
+	term_feed(&term, (const uint8_t *)head, (size_t)len);
 	term_feed(&term, (const uint8_t *)problems, problems_len);
+	if (problems_defaulted)
+		term_feed(&term, (const uint8_t *)defaulted,
+		    sizeof(defaulted) - 1);
 	term_feed(&term, (const uint8_t *)tail, sizeof(tail) - 1);
 	problems_len = 0;
+	problems_defaulted = false;
+	problems_title = nullptr;
 	in_config_error = true;
 }
 
@@ -371,6 +399,65 @@ dismiss_config_error(void)
 #define TRIAL_COLDMEM_BYTES	(64u * 1024u)
 
 static bool trial_alert;	/* this trial's mode overclocks */
+
+/*
+ * Modes that failed a trial, a bit each, for SET-UP's Resolution page.
+ * Only what this boot was told (board_boot_trial_failed): the watchdog
+ * registers have no room for a list, so the mark lasts until the next
+ * restart. The mode can still be chosen: heat moves the line, and a
+ * chip that couldn't at 40 C may at 20.
+ */
+static uint32_t trial_failed_modes;
+
+/*
+ * The boot after a trial that failed: say which mode, say why in words,
+ * and say that nothing changed. `crash` is describe_crash's line ("": no
+ * crash record), kept for the one case where it is the only clue.
+ */
+static void
+trial_failed_notice(unsigned id, enum board_trial_end why, const char *crash)
+{
+	const struct video_mode *mode = video_mode(id);
+	const struct video_timing *timing = video_mode_timing(id);
+	/* A monitor slot is empty if the monitor didn't answer this time. */
+	const char *name = mode->width != 0 ? mode->name : "That video mode";
+	unsigned mhz = timing != nullptr ? timing->bit_clk_khz / 1000u : 0;
+	bool overclocked = timing != nullptr &&
+	    video_timing_overclocked(timing);
+	char text[160];
+
+	switch (why) {
+	case BOARD_TRIAL_SELFTEST:
+		snprintf(text, sizeof(text), "The chip failed its self-test "
+		    "at %u MHz: it can't hold this clock.", mhz);
+		break;
+	case BOARD_TRIAL_UNSAVED:
+		snprintf(text, sizeof(text), "The mode worked, but saving it "
+		    "failed: flash would not take it.");
+		break;
+	default:
+		if (overclocked)
+			snprintf(text, sizeof(text), "The chip stopped at "
+			    "%u MHz: it can't hold this clock.", mhz);
+		else
+			snprintf(text, sizeof(text), "The board stopped "
+			    "while trying it.");
+		break;
+	}
+	problem_note(name, text);
+	snprintf(text, sizeof(text), "Still in %s, as before.",
+	    video_mode(running_resolution)->name);
+	problem_note("Nothing was saved", text);
+	/* An overclock that stops needs no post-mortem; anything else does. */
+	if (crash[0] != '\0' && !overclocked)
+		problem_note("Last crash", crash);
+	problems_title = "Video Mode Not Kept";
+	if (id < 32)
+		trial_failed_modes |= 1u << id;
+	if (VEETEE_DEBUG_BUILD)
+		usbio_printf("[trial] failed: %s, why %d%s%s\r\n", name,
+		    (int)why, crash[0] != '\0' ? "; " : "", crash);
+}
 
 static bool
 trial_selftest(void)
@@ -464,16 +551,23 @@ end_trial(bool keep)
 	if (VEETEE_DEBUG_BUILD)
 		usbio_printf("[trial] %s %s\r\n", keep ? "kept" : "left",
 		    video_mode(running_resolution)->name);
-	/* One more look at the chip before the mode is made to last. */
+	/*
+	 * One more look at the chip before the mode is made to last. From
+	 * here on, leaving is a failed trial with a reason, and the next
+	 * boot says so (trial_failed_notice): the user pressed Enter and
+	 * is owed more than the old mode coming back without a word.
+	 */
 	if (keep && trial_alert && !trial_selftest())
-		keep = false;
+		board_trial_fail(BOARD_TRIAL_SELFTEST);
 	if (keep) {
 		/* settings is what flash holds, but for the mode. */
 		settings_seal(&settings);
-		keep = flashcfg_write(&settings, sizeof(settings));
+		if (!flashcfg_write(&settings, sizeof(settings)))
+			board_trial_fail(BOARD_TRIAL_UNSAVED);
 	}
 	if (!keep)
 		board_reboot();		/* flash never heard of it */
+	board_trial_over();
 	in_trial = false;
 	if (trial_alert) {
 		trial_alert = false;
@@ -495,7 +589,7 @@ poll_trial(void)
 	if (trial_alert && now - tested >= TRIAL_SELFTEST_MS) {
 		tested = now;
 		if (!trial_selftest())
-			board_reboot();
+			board_trial_fail(BOARD_TRIAL_SELFTEST);
 		board_watchdog_feed();
 	}
 	if (splash_up)
@@ -1195,6 +1289,7 @@ enter_setup(void)
 	    running_resolution);
 	setup_set_trial_modes(&setup, trial_modes());
 	setup_set_range_modes(&setup, range_modes());
+	setup_set_failed_modes(&setup, trial_failed_modes);
 	setup_set_ports(&setup, machine.serial[0].label,
 	    machine.serial[1].label);
 	setup_set_monitor(&setup, monitor_words());
@@ -2183,6 +2278,8 @@ app_init(void)
 		read_monitor();
 		try_it = video_mode((unsigned)trying)->width != 0;
 	}
+	if (!try_it && trying >= 0)
+		board_trial_over();	/* nothing is being tried after all */
 	if (try_it) {
 		in_trial = true;
 		trial_previous = settings.resolution;
@@ -2223,7 +2320,7 @@ app_init(void)
 	video_init(running_resolution, splash_scanline, &splash);
 	if (trial_alert) {
 		if (!trial_selftest())
-			board_reboot();
+			board_trial_fail(BOARD_TRIAL_SELFTEST);
 		board_watchdog_alert(false);
 	}
 	splash_until = now_ms() + SPLASH_MS;
@@ -2293,6 +2390,10 @@ app_init(void)
 		term_feed(&term, (const uint8_t *)detail, (size_t)len);
 		line_write(detail, (size_t)len);
 	}
+	enum board_trial_end trial_end;
+	int trial_failed = board_boot_trial_failed(&trial_end);
+	if (trial_failed >= 0)
+		trial_failed_notice((unsigned)trial_failed, trial_end, crash);
 	if (fell_back) {
 		config_problem("Startup", "the last boots crashed or hung "
 		    "repeatedly: running on factory defaults");

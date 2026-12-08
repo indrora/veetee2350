@@ -892,6 +892,12 @@ mode_note(const struct setup *setup, unsigned id, char *out, size_t size)
 
 	if (id == setup->running_resolution)
 		snprintf(out, size, "in use now");
+	else if ((setup->failed_modes >> id & 1u) != 0 && timing != nullptr &&
+	    video_timing_overclocked(timing))
+		snprintf(out, size, "%u MHz: this chip couldn't hold it",
+		    (unsigned)(timing->bit_clk_khz / 1000u));
+	else if ((setup->failed_modes >> id & 1u) != 0)
+		snprintf(out, size, "failed when last tried");
 	else if (timing != nullptr && video_timing_overclocked(timing))
 		snprintf(out, size, "overclock, %u MHz: asks to keep",
 		    (unsigned)(timing->bit_clk_khz / 1000u));
@@ -1605,6 +1611,13 @@ void
 setup_set_range_modes(struct setup *setup, uint32_t modes)
 {
 	setup->range_modes = modes;
+	setup_draw(setup);
+}
+
+void
+setup_set_failed_modes(struct setup *setup, uint32_t modes)
+{
+	setup->failed_modes = modes;
 	setup_draw(setup);
 }
 

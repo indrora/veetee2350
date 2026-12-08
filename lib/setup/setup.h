@@ -151,6 +151,8 @@ struct setup {
 	/* Bit n: mode n is outside the monitor's stated range
 	 * (setup_set_range_modes). */
 	uint32_t	 range_modes;
+	/* Bit n: mode n failed a trial lately (setup_set_failed_modes). */
+	uint32_t	 failed_modes;
 	/* How each Port choice reads; nullptr: not offered (setup_set_ports). */
 	const char	*ports[LINE_PORT_COUNT];
 	const char	*monitor;	/* setup_set_monitor; may be nullptr */
@@ -190,6 +192,12 @@ void	setup_set_trial_modes(struct setup *setup, uint32_t modes);
  * to such a mode while the monitor behind it shows "out of range".
  */
 void	setup_set_range_modes(struct setup *setup, uint32_t modes);
+/*
+ * Which modes were tried and didn't work (the chip stopped, or failed
+ * its self-test): the Resolution page says so on their rows. They stay
+ * selectable and still go on trial.
+ */
+void	setup_set_failed_modes(struct setup *setup, uint32_t modes);
 /* Would saving this SET-UP's video mode start such a trial? */
 bool	setup_mode_on_trial(const struct setup *setup);
 

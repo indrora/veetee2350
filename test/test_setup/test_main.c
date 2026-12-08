@@ -352,6 +352,14 @@ test_resolution_page(void)
 	TEST_ASSERT_TRUE(on_screen("in use now"));
 	TEST_ASSERT_TRUE(on_screen("outside monitor's range: asks to keep"));
 	TEST_ASSERT_TRUE(on_screen("overclock, 432 MHz: asks to keep"));
+	/* A mode that failed its trial says so, and says it instead. */
+	setup_set_failed_modes(&setup, 1u << VIDEO_MODE_1024x576_60 |
+	    1u << VIDEO_MODE_640x480_72);
+	TEST_ASSERT_TRUE(on_screen("432 MHz: this chip couldn't hold it"));
+	TEST_ASSERT_FALSE(on_screen("overclock, 432 MHz: asks to keep"));
+	TEST_ASSERT_TRUE(on_screen("failed when last tried"));
+	setup_set_failed_modes(&setup, 0);
+	TEST_ASSERT_TRUE(on_screen("overclock, 432 MHz: asks to keep"));
 	/* The longest name and its note, both whole at 80 columns. */
 	TEST_ASSERT_TRUE(on_screen("800x600 @ 60 Hz (reduced blanking)  "
 	    "listed by the monitor"));

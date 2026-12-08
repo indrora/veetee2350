@@ -19,9 +19,11 @@ bool	board_bootsel_pressed(void);
  * Crash guard. The watchdog (8 s, fed from the main loop) resets a hung or
  * crashed chip. board_boot_begin() starts it and returns how many boots in
  * a row ended that way: watchdog scratch registers survive the reset, and
- * the SDK can tell a watchdog *timeout* from a deliberate watchdog_reboot,
- * power-on or upload (those reset the count). board_boot_ok() clears the
- * count once the system has run healthily for a while.
+ * a watchdog *timeout* can be told from a deliberate watchdog_reboot,
+ * power-on or upload (those reset the count; how, and why not the SDK's
+ * way, is at the scratch map in board.c). board_boot_ok() clears the
+ * count once the system has run healthily for a while. A boot that died
+ * while trying something (board_reboot_trying, below) is not counted.
  */
 unsigned board_boot_begin(void);
 
@@ -202,5 +204,32 @@ void	board_led_poll(void);
  */
 [[noreturn]] void board_reboot_trying(unsigned value);
 int	board_boot_trial(void);
+
+/*
+ * How a trial ended, when it didn't end well. The boot that got a value
+ * from board_boot_trial() is "trying" until it calls board_trial_over()
+ * (it worked, and was kept) or restarts. A plain board_reboot() there
+ * means nobody wanted it, which is nothing to report. Anything else is
+ * a failed trial, and the *next* boot gets the value and the reason
+ * from board_boot_trial_failed() (-1: nothing failed):
+ *
+ *   CRASHED   the watchdog bit or the chip faulted; board_last_crash
+ *             has the details
+ *   SELFTEST  the boot said so itself: board_trial_fail(), after
+ *             board_selftest() came back false
+ *   UNSAVED   likewise, after it couldn't write the setting down
+ *
+ * A failed trial is not counted by board_boot_begin() as a bad boot.
+ */
+enum board_trial_end {
+	BOARD_TRIAL_FINE,
+	BOARD_TRIAL_CRASHED,
+	BOARD_TRIAL_SELFTEST,
+	BOARD_TRIAL_UNSAVED,
+};
+
+int	board_boot_trial_failed(enum board_trial_end *why);
+void	board_trial_over(void);
+[[noreturn]] void board_trial_fail(enum board_trial_end why);
 
 #endif /* HAL_BOARD_H */
