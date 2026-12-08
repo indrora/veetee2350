@@ -298,8 +298,10 @@ format_value(const struct setup *setup, unsigned item, char *out, size_t len)
 		    setup->editing ? "_" : "");
 		break;
 	case ITEM_LINE_PORT:
-		snprintf(out, len, "%s", work->line_port == LINE_UART ?
-		    "UART  (header pins 8 TX, 10 RX)" : "USB  (VeeTee line)");
+		snprintf(out, len, "%s", work->line_port < LINE_PORT_COUNT &&
+		    setup->ports[work->line_port] != nullptr ?
+		    setup->ports[work->line_port] :
+		    "(not on this board: USB is used)");
 		break;
 	case ITEM_BAUD:
 		snprintf(out, len, "%lu", (unsigned long)settings_bauds[
@@ -583,6 +585,49 @@ draw_hotkeys(struct setup *setup)
 	draw_more_marks(setup, setup->scroll, count);
 }
 
+/*
+ * `text`, wrapped at spaces into rows [first, end) from LABEL_COL to one
+ * short of the right edge. A word is never split (one longer than a row
+ * is cut off by put). If the rows run out, the last ends in "...".
+ */
+static void
+draw_wrapped(struct setup *setup, const char *text, unsigned first,
+    unsigned end)
+{
+	unsigned width = setup->grid->cols - LABEL_COL - 1;
+	char line[96];
+
+	if (width > sizeof(line) - 1)
+		width = sizeof(line) - 1;
+	for (unsigned row = first; row < end && *text != '\0'; row++) {
+		size_t used = 0;
+
+		for (;;) {
+			size_t word = strcspn(text, " ");
+			size_t gap = used > 0 ? 1 : 0;
+
+			if (word == 0 || (used > 0 && used + gap + word > width))
+				break;
+			if (word > width)
+				word = width;	/* alone on its row, cut */
+			if (gap)
+				line[used++] = ' ';
+			memcpy(line + used, text, word);
+			used += word;
+			text += strcspn(text, " ");
+			text += strspn(text, " ");
+		}
+		line[used] = '\0';
+		if (row + 1 == end && *text != '\0') {
+			/* More to say and nowhere to say it. */
+			if (used + 4 > width)
+				used = width - 4;
+			memcpy(line + used, " ...", 5);
+		}
+		put(setup, row, LABEL_COL, line, DIM_FG, MENU_BG);
+	}
+}
+
 void
 setup_draw(struct setup *setup)
 {
@@ -633,6 +678,17 @@ setup_draw(struct setup *setup)
 			put(setup, row, VALUE_COL, value, fg, bg);
 		}
 		draw_more_marks(setup, setup->scroll, page->count);
+		/*
+		 * Under the Display page's settings, what the monitor
+		 * lists: what the resolution setting's "asks to keep" is
+		 * judged against. Only where the whole list of settings
+		 * fits with a blank row to spare; a scrolled page has no
+		 * "under".
+		 */
+		if (setup->page == PAGE_DISPLAY && setup->monitor != nullptr &&
+		    page->count + 1 < rows)
+			draw_wrapped(setup, setup->monitor,
+			    top + page->count + 1, top + rows);
 	}
 
 	unsigned help_row = grid->rows - 2;
@@ -684,6 +740,23 @@ setup_begin(struct setup *setup, const struct settings *current,
 	setup->running_resolution = running_resolution;
 	setup->page = PAGE_DIRECTORY;
 	setup->selected = ITEM_PAGE_DISPLAY;
+	setup->ports[LINE_USB] = "USB  (VeeTee line)";
+	setup->ports[LINE_UART] = "UART  (header pins 8 TX, 10 RX)";
+	setup_draw(setup);
+}
+
+void
+setup_set_ports(struct setup *setup, const char *uart, const char *uart2)
+{
+	setup->ports[LINE_UART] = uart;
+	setup->ports[LINE_UART2] = uart2;
+	setup_draw(setup);
+}
+
+void
+setup_set_monitor(struct setup *setup, const char *text)
+{
+	setup->monitor = text;
 	setup_draw(setup);
 }
 
@@ -829,8 +902,11 @@ change_value(struct setup *setup, int step)
 		work->visual_bell = !work->visual_bell;
 		break;
 	case ITEM_LINE_PORT:
-		work->line_port = (uint8_t)cycle(work->line_port,
-		    LINE_PORT_COUNT, step);
+		/* To the next port this board has; USB always is one. */
+		do {
+			work->line_port = (uint8_t)cycle(work->line_port,
+			    LINE_PORT_COUNT, step);
+		} while (setup->ports[work->line_port] == nullptr);
 		break;
 	case ITEM_BAUD:
 		work->line_baud = (uint8_t)cycle(work->line_baud,

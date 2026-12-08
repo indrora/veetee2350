@@ -134,6 +134,9 @@ struct setup {
 	unsigned	 running_resolution;	/* mode the hardware is in now */
 	/* Bit n: video mode n is taken on trial (setup_set_trial_modes). */
 	uint32_t	 trial_modes;
+	/* How each Port choice reads; nullptr: not offered (setup_set_ports). */
+	const char	*ports[LINE_PORT_COUNT];
+	const char	*monitor;	/* setup_set_monitor; may be nullptr */
 	bool		 editing;	/* typing into the answerback field */
 	unsigned	 scroll;	/* first item shown (short screens) */
 	/* The Hotkeys page: a list of tools, Enter to press a new key. */
@@ -162,6 +165,26 @@ void	setup_begin(struct setup *setup, const struct settings *current,
 void	setup_set_trial_modes(struct setup *setup, uint32_t modes);
 /* Would saving this SET-UP's video mode start such a trial? */
 bool	setup_mode_on_trial(const struct setup *setup);
+
+/*
+ * The board's UARTs, as the Port setting should show them: `uart` for
+ * LINE_UART, `uart2` for LINE_UART2; nullptr for one the board lacks,
+ * which is then skipped when stepping through the choices. Until this
+ * is called: one UART, described as the Waveshare header's. The strings
+ * must outlive SET-UP.
+ */
+void	setup_set_ports(struct setup *setup, const char *uart,
+	    const char *uart2);
+
+/*
+ * What the monitor says of itself, for the Display page: one string of
+ * words ("Monitor: ACME 24.  It lists: 640x480@60 ..."), which is
+ * wrapped into the space under the page's settings, and cut short with
+ * "..." if that isn't enough. nullptr (the default): nothing is shown.
+ * Words, not a list of modes, so that this layer needn't know EDID.
+ * The string must outlive SET-UP.
+ */
+void	setup_set_monitor(struct setup *setup, const char *text);
 
 /*
  * Handle one key; redraws as needed. F4 saves and leaves; F3 and Esc

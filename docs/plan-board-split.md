@@ -404,15 +404,20 @@ buys (more Sixel pages, scrollback, colour depth).
   `render_pause` waited for a renderer that may have yielded to the
   main loop it is called from: not latent, it hung about one save in
   eight on hw2. It polls now (`render.while_paused`); both drivers.
-- TODO (user, 2026-12-07): **hw2's second UART.** UART0 is the
-  Cisco-style (RJ45 console pinout) port, UART1 the three-pin header
-  on the board. Both belong in `struct machine` and step 1b's
-  `struct line_driver`; today only one line exists.
-- TODO (user, 2026-12-07): **use the splash's three seconds.** The EDID
-  read already happens behind it. Move what else can go there: USB
-  host bring-up and keyboard enumeration, the card scan, anything that
-  now delays the first prompt; and don't end the splash early on a
-  fixed timer if those are still running.
+- 2026-12-07, done (devlog 039): **hw2's second UART.**
+  `machine.serial` is a list (3-pin TTL header on UART1 first, RS-232
+  on UART0 second), `LINE_UART2` in the settings, SET-UP offers what
+  the board has. A list of numbers, not yet step 1b's
+  `struct line_driver`. TTL proven both ways; RS-232 not tried.
+- 2026-12-07, done as far as it goes (devlog 039): **the splash's
+  three seconds.** EDID, USB host start and settings were already
+  behind it; the card mount now is, and the splash waits up to 2 s
+  more for a USB device still enumerating. Left: the boot banner's
+  USB line is written before enumeration; the card scan stays at
+  SET-UP's opening, where its result is fresh.
+- 2026-12-07: SET-UP's Display page lists the monitor's EDID modes.
+  960x540 @ 60 seen on HSTX (the user's setting); 1280x720 @ 30 is
+  the last one unseen.
 - 2026-12-07: the resync fix livelocked on any save that didn't
   restart (scanout dropped the lines the producer had jumped ahead
   to): scanout now keeps lines still to come. One 1616-line burst per

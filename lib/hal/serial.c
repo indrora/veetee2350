@@ -19,17 +19,20 @@
 #include "machine.h"
 
 /*
- * Which UART and which pins: the board's to say (machine.h). Read from
- * the machine at each use; none of these is on a path where a load
- * matters. PIN_CTS and PIN_RTS only mean something while rts_cts is
- * true, which serial_begin never allows on a board that has them at -1.
+ * Which UART and which pins: the board's to say (machine.h), and which
+ * of the board's ports, serial_begin's caller. `port` is the open one
+ * (or the last one open: serial_end needs it). Read at each use; none
+ * of these is on a path where a load matters. PIN_CTS and PIN_RTS only
+ * mean something while rts_cts is true, which serial_begin never allows
+ * on a port that has them at -1.
  */
-#define SERIAL_UART	UART_INSTANCE(machine.serial.uart)
+static const struct machine_serial *port = &machine.serial[0];
+#define SERIAL_UART	UART_INSTANCE(port->uart)
 #define SERIAL_IRQ	UART_IRQ_NUM(SERIAL_UART)
-#define PIN_TX		((unsigned)machine.serial.tx)
-#define PIN_RX		((unsigned)machine.serial.rx)
-#define PIN_CTS		((unsigned)machine.serial.cts)
-#define PIN_RTS		((unsigned)machine.serial.rts)
+#define PIN_TX		((unsigned)port->tx)
+#define PIN_RX		((unsigned)port->rx)
+#define PIN_CTS		((unsigned)port->cts)
+#define PIN_RTS		((unsigned)port->rts)
 
 /*
  * 8 KiB received is 0.7 s at 115200 baud: far longer than the main loop
@@ -100,21 +103,24 @@ serial_irq(void)
 		hw_clear_bits(&hw->imsc, UART_UARTIMSC_TXIM_BITS);
 }
 
-void
-serial_begin(const struct serial_format *format)
+bool
+serial_begin(unsigned which, const struct serial_format *format)
 {
 	static const uart_parity_t parities[3] = {
 		UART_PARITY_NONE, UART_PARITY_EVEN, UART_PARITY_ODD,
 	};
 
 	if (running)
-		serial_end();
+		serial_end();	/* the old port's pins, before `port` moves */
+	if (which >= MACHINE_SERIAL_PORTS ||
+	    machine.serial[which].label == nullptr)
+		return false;
+	port = &machine.serial[which];
 	rx_head = rx_tail = 0;
 	tx_head = tx_tail = 0;
 	errors = (struct serial_errors){0};
 	/* Flow control only where the board wired it (machine.h). */
-	rts_cts = format->rts_cts && machine.serial.cts >= 0 &&
-	    machine.serial.rts >= 0;
+	rts_cts = format->rts_cts && port->cts >= 0 && port->rts >= 0;
 
 	uart_init(SERIAL_UART, format->baud);
 	uart_set_format(SERIAL_UART, format->data_bits, format->stop_bits,
@@ -142,6 +148,7 @@ serial_begin(const struct serial_format *format)
 	    UART_UARTIMSC_RTIM_BITS;
 	irq_set_enabled(SERIAL_IRQ, true);
 	running = true;
+	return true;
 }
 
 void

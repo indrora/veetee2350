@@ -43,6 +43,14 @@ void	usbhost_poll(void);
 /* Keyboard LEDs (HID: bit 0 Num, 1 Caps, 2 Scroll) on every keyboard. */
 void	usbhost_set_leds(uint8_t leds);
 
+/*
+ * Is something plugged in that hasn't turned out to be a keyboard yet?
+ * True from the port seeing a device until a keyboard of it is set up;
+ * so also for ever with a device that never will be one (a mouse): a
+ * caller waiting on this needs its own time limit.
+ */
+bool	usbhost_settling(void);
+
 /* "off: clock 315 MHz" / "on, 1 keyboard" -- for the boot banner. */
 const char *usbhost_describe(void);
 /* The same, worked out afresh (debug builds' stats line). */

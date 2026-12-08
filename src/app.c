@@ -68,6 +68,7 @@ static_assert(sizeof(struct settings) <= FLASHCFG_MAX);
 #define VISUAL_BELL_MS		100
 #define TRIAL_MS		15000	/* to say "keep this video mode" */
 #define SPLASH_MS		3000	/* the boot splash, from first picture */
+#define SPLASH_GRACE_MS		2000	/* longer, for a USB device settling */
 
 /*
  * Main-loop stages, for the crash breadcrumb (board.h, board_stage): the
@@ -226,7 +227,15 @@ line_write(const char *buf, size_t len)
 static void
 line_apply(void)
 {
-	if (settings.line_port != LINE_UART) {
+	/*
+	 * LINE_UART is the board's first UART and LINE_UART2 its second
+	 * (machine.h). A stored port this board doesn't have (settings
+	 * from the other board's firmware) is USB: serial_begin says no.
+	 */
+	unsigned uart = settings.line_port == LINE_UART2 ? 1 : 0;
+
+	if (settings.line_port != LINE_UART &&
+	    settings.line_port != LINE_UART2) {
 		serial_end();
 		line_on_uart = false;
 		return;
@@ -238,8 +247,7 @@ line_apply(void)
 		.stop_bits = settings.line_stop_bits,
 		.rts_cts = settings.line_flow == FLOW_RTS_CTS,
 	};
-	serial_begin(&format);
-	line_on_uart = true;
+	line_on_uart = serial_begin(uart, &format);
 }
 
 static void
@@ -604,6 +612,40 @@ read_monitor(void)
 		monitor_state = "ok, extension not understood";
 }
 
+/*
+ * The monitor in words, for SET-UP's Display page (setup_set_monitor):
+ * who it is and every mode its EDID lists, biggest first as the ROM
+ * gives them, interlaced ones marked. Into a static buffer, since SET-UP
+ * keeps the pointer. 48 modes at up to 14 characters fit with room.
+ */
+static const char *
+monitor_words(void)
+{
+	static char words[800];
+	size_t size = sizeof(words);
+
+	if (monitor.version == 0) {
+		snprintf(words, size, "Monitor: %s. Every mode but 640x480 "
+		    "@ 60 will ask to be kept.", monitor_state);
+		return words;
+	}
+	int len = snprintf(words, size, "Monitor: %s %s (%s), EDID %u.%u.  "
+	    "It lists:", monitor.vendor,
+	    monitor.name[0] != '\0' ? monitor.name : "?",
+	    monitor.hdmi ? "HDMI" : "DVI", monitor.version, monitor.revision);
+	for (unsigned i = 0; i < monitor.mode_count && len > 0 &&
+	    (size_t)len < size; i++) {
+		const struct edid_mode *mode = &monitor.modes[i];
+
+		len += snprintf(words + len, size - (size_t)len,
+		    " %ux%u%s@%u", mode->width, mode->height,
+		    mode->interlaced ? "i" : "", mode->refresh_hz);
+	}
+	if (monitor.mode_count == 0 && len > 0 && (size_t)len < size)
+		snprintf(words + len, size - (size_t)len, " nothing");
+	return words;
+}
+
 /* One line on the monitor for the boot banner. */
 static void
 describe_monitor(char *out, size_t size)
@@ -646,7 +688,7 @@ boot_hello(void)
 	    "\r\nVeeTee 2350 boot: %s, last reset: %s\r\n", machine.name,
 	    board_reset_reason());
 
-	serial_begin(&format);
+	(void)serial_begin(0, &format);
 	serial_write((const uint8_t *)text, (size_t)len);
 	busy_wait_ms(30);
 #endif
@@ -820,6 +862,9 @@ enter_setup(void)
 	setup_begin(&setup, &settings, &setup_grid, &term.font,
 	    running_resolution);
 	setup_set_trial_modes(&setup, trial_modes());
+	setup_set_ports(&setup, machine.serial[0].label,
+	    machine.serial[1].label);
+	setup_set_monitor(&setup, monitor_words());
 	/*
 	 * Shown first, so the card scan's progress is visible. Laid out
 	 * afresh, not just swapped in (render_set_grid): SET-UP's grid can
@@ -1762,6 +1807,11 @@ app_init(void)
 		video_set_priority(PICO_HIGHEST_IRQ_PRIORITY + 0x40);
 	/* The LEDs each keyboard gets as it attaches (Num Lock starts on). */
 	usbhost_set_leds(hidkbd_leds(&usb_keyboard));
+	/*
+	 * Behind the splash too: find the card now (~0.1 s with one, less
+	 * without), not at the first SET-UP, screenshot or capture.
+	 */
+	(void)storage_mount();
 	apply_settings();	/* may read the card */
 
 	static const char banner[] =
@@ -1904,7 +1954,16 @@ app_poll(void)
 		    p->divider + 1, p->pass[1], (unsigned long)p->probe_us);
 	}
 #endif
-	if (splash_up && (int32_t)(now_ms() - splash_until) >= 0)
+	/*
+	 * The splash comes down when its time is up, unless a USB device
+	 * is still being set up: then a little longer (SPLASH_GRACE_MS at
+	 * most), so the terminal appears with its keyboard working. (The
+	 * boot banner is written before any of this and still says what
+	 * the port was at that moment: usually "no device".)
+	 */
+	if (splash_up && (int32_t)(now_ms() - splash_until) >= 0 &&
+	    (!usbhost_settling() ||
+	    (int32_t)(now_ms() - splash_until) >= SPLASH_GRACE_MS))
 		end_splash();
 	if (!boot_marked_ok && now_ms() > BOOT_HEALTHY_MS) {
 		board_boot_ok();

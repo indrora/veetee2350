@@ -65,17 +65,27 @@ struct machine {
 	int8_t		 led;
 
 	/*
-	 * The hardware UART that SET-UP's "Port: UART" means (serial.c).
-	 * One for now; a board with two gets a list when line ports
-	 * become drivers (docs/plan-board-split.md, step 1b).
+	 * The hardware UARTs a line can run on (serial.c), in the order
+	 * of SET-UP's Port choices after USB: serial[0] is "UART" in the
+	 * stored settings (LINE_UART), serial[1] is LINE_UART2. That
+	 * order is therefore part of what a saved setting means on a
+	 * board: don't reshuffle it. One is open at a time. `label` is
+	 * what SET-UP shows for the choice; nullptr: this board has no
+	 * such port, and the other fields mean nothing.
+	 *
+	 * Still a list of numbers, not drivers: all of these are PL011s.
+	 * It becomes `struct line_driver` when a port that isn't one
+	 * turns up (docs/plan-board-split.md, step 1b).
 	 */
-	struct {
+#define MACHINE_SERIAL_PORTS	2
+	struct machine_serial {
+		const char *label;
 		uint8_t	 uart;		/* instance number: 0 or 1 */
 		uint8_t	 tx;
 		uint8_t	 rx;
 		int8_t	 cts;		/* -1: flow control isn't wired, */
 		int8_t	 rts;		/* and asking for it does nothing */
-	} serial;
+	} serial[MACHINE_SERIAL_PORTS];
 
 	/*
 	 * The USB host port, run by Pico-PIO-USB (usbhost.c). Also where

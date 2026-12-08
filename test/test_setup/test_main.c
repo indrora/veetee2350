@@ -285,6 +285,124 @@ test_trial_modes(void)
 	TEST_ASSERT_FALSE(setup_mode_on_trial(&setup));
 }
 
+/*
+ * Row `row` of SET-UP's grid as text: each cell's glyph looked up among
+ * the printable ASCII ones ('?' for anything else), trailing blanks cut.
+ */
+static const char *
+row_text(unsigned row)
+{
+	static char text[128];
+	unsigned end = 0;
+
+	for (unsigned col = 0; col < grid.cols && col < sizeof(text) - 1;
+	    col++) {
+		uint16_t glyph = grid_row(&grid, row)[col].glyph;
+
+		text[col] = '?';
+		for (int c = ' '; c <= '~'; c++) {
+			if (font_glyph_for(&font, (uint8_t)c) == glyph) {
+				text[col] = (char)c;
+				break;
+			}
+		}
+		if (text[col] != ' ')
+			end = col + 1;
+	}
+	text[end] = '\0';
+	return text;
+}
+
+/* Is `needle` anywhere on SET-UP's screen? */
+static bool
+on_screen(const char *needle)
+{
+	for (unsigned row = 0; row < grid.rows; row++)
+		if (strstr(row_text(row), needle) != nullptr)
+			return true;
+	return false;
+}
+
+/*
+ * The Port setting offers what the board has: one UART until told
+ * otherwise, a second when the app names one, and never a port whose
+ * description is null. A stored port the board lacks says so.
+ */
+static void
+test_board_ports(void)
+{
+	setup.selected = ITEM_PAGE_COMMS;
+	press(KEY_ENTER, 0);
+	press(KEY_RIGHT, 0);
+	TEST_ASSERT_EQUAL(LINE_UART, setup.work.line_port);
+	press(KEY_RIGHT, 0);		/* no second UART: round to USB */
+	TEST_ASSERT_EQUAL(LINE_USB, setup.work.line_port);
+
+	setup_set_ports(&setup, "TTL  (3-pin)", "RS-232  (RJ45)");
+	press(KEY_RIGHT, 0);
+	TEST_ASSERT_TRUE(on_screen("TTL  (3-pin)"));
+	press(KEY_RIGHT, 0);
+	TEST_ASSERT_EQUAL(LINE_UART2, setup.work.line_port);
+	TEST_ASSERT_TRUE(on_screen("RS-232  (RJ45)"));
+	char summary[32];
+	settings_line_summary(&setup.work, summary, sizeof(summary));
+	TEST_ASSERT_EQUAL_STRING("UART2 115200 8N1", summary);
+	press(KEY_LEFT, 0);
+	press(KEY_LEFT, 0);
+	TEST_ASSERT_EQUAL(LINE_USB, setup.work.line_port);
+	press(KEY_LEFT, 0);		/* and backwards past the end */
+	TEST_ASSERT_EQUAL(LINE_UART2, setup.work.line_port);
+
+	/* Settings from a two-UART board, on a board with one. */
+	setup_set_ports(&setup, "UART", nullptr);
+	TEST_ASSERT_TRUE(on_screen("not on this board"));
+	press(KEY_RIGHT, 0);
+	TEST_ASSERT_EQUAL(LINE_USB, setup.work.line_port);
+	TEST_ASSERT_TRUE(settings_valid(&settings));
+}
+
+/*
+ * The monitor's words are on the Display page and nowhere else, wrapped
+ * at spaces, and end in "..." when there are more than fit.
+ */
+static void
+test_monitor_words(void)
+{
+	static char many[1200];
+	size_t used = 0;
+
+	setup_set_monitor(&setup, "Monitor: ACME 24 (HDMI).  It lists: "
+	    "1920x1080@60 1280x720@60 640x480@60");
+	TEST_ASSERT_FALSE(on_screen("ACME"));	/* the directory */
+	press(KEY_ENTER, 0);			/* Display */
+	TEST_ASSERT_TRUE(on_screen("Monitor: ACME 24 (HDMI)."));
+	TEST_ASSERT_TRUE(on_screen("1920x1080@60 1280x720@60 640x480@60"));
+	TEST_ASSERT_FALSE(on_screen("..."));
+
+	/* 100 modes: more than the page holds. No word is split, the
+	 * help line survives, and the last row says there was more. */
+	used = (size_t)snprintf(many, sizeof(many), "It lists:");
+	for (unsigned i = 0; i < 100; i++)
+		used += (size_t)snprintf(many + used, sizeof(many) - used,
+		    " %ux1080@60", 1000 + i);
+	setup_set_monitor(&setup, many);
+	TEST_ASSERT_TRUE(on_screen("1000x1080@60 1001x1080@60"));
+	TEST_ASSERT_TRUE(on_screen(" ..."));
+	TEST_ASSERT_FALSE(on_screen("1099x1080@60"));
+	TEST_ASSERT_TRUE(on_screen("Left/Right change"));
+	for (unsigned row = 0; row < grid.rows; row++) {
+		const char *text = row_text(row);
+		const char *mode = strstr(text, "x1080");
+
+		/* Every mode that starts on a row finishes on it. */
+		for (; mode != nullptr; mode = strstr(mode + 1, "x1080"))
+			TEST_ASSERT_EQUAL_STRING_LEN("x1080@60", mode, 8);
+	}
+
+	setup_set_monitor(&setup, nullptr);
+	TEST_ASSERT_FALSE(on_screen("It lists"));
+}
+
 /* --- applying options to the terminal -------------------------------- */
 
 static char reply[64];
@@ -791,6 +909,8 @@ main(void)
 	RUN_TEST(test_answerback_editing);
 	RUN_TEST(test_size_resolution);
 	RUN_TEST(test_trial_modes);
+	RUN_TEST(test_board_ports);
+	RUN_TEST(test_monitor_words);
 	RUN_TEST(test_term_configure);
 	RUN_TEST(test_base16);
 	RUN_TEST(test_card_lists);

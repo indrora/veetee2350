@@ -47,6 +47,12 @@ usbhost_set_leds(uint8_t leds)
 	(void)leds;
 }
 
+bool
+usbhost_settling(void)
+{
+	return false;
+}
+
 const char *
 usbhost_describe(void)
 {
@@ -646,6 +652,13 @@ usbhost_set_leds(uint8_t new_leds)
 			(void)tuh_hid_set_report(keyboards[i].dev,
 			    keyboards[i].instance, 0, HID_REPORT_TYPE_OUTPUT,
 			    &report, sizeof(report));
+}
+
+bool
+usbhost_settling(void)
+{
+	return running && port_mode == PORT_USB &&
+	    PIO_USB_ROOT_PORT(0)->connected && keyboard_count() == 0;
 }
 
 const char *

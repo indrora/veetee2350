@@ -19,17 +19,19 @@
 const struct machine machine = {
 	.name = "Waveshare RP2350-PiZero",
 	.led = -1,	/* only a power LED, not on a GPIO */
-	.serial = {
+	.serial = {{
 		/*
 		 * On the 40-pin header, where a HAT finds them: TX pin 8,
-		 * RX pin 10, CTS pin 31, RTS pin 26 (docs/hat.md).
+		 * RX pin 10, CTS pin 31, RTS pin 26 (docs/hat.md). The
+		 * only one: serial[1] stays empty.
 		 */
+		.label = "UART  (header pins 8 TX, 10 RX)",
 		.uart = 1,
 		.tx = 4,
 		.rx = 5,
 		.cts = 6,
 		.rts = 7,
-	},
+	}},
 	.usbh = {
 		/* The "PIO-USB" USB-C socket: D+ GPIO 28, D- GPIO 29. */
 		.dp = 28,

@@ -179,11 +179,13 @@ settings_line_summary(const struct settings *settings, char *out,
 {
 	static const char parity[PARITY_COUNT] = {'N', 'E', 'O'};
 
-	if (settings->line_port != LINE_UART) {
+	if (settings->line_port != LINE_UART &&
+	    settings->line_port != LINE_UART2) {
 		snprintf(out, len, "USB");
 		return;
 	}
-	snprintf(out, len, "UART %lu %u%c%u%s",
+	snprintf(out, len, "%s %lu %u%c%u%s",
+	    settings->line_port == LINE_UART2 ? "UART2" : "UART",
 	    (unsigned long)settings_bauds[settings->line_baud %
 	    SETTINGS_BAUDS], settings->line_data_bits,
 	    parity[settings->line_parity % PARITY_COUNT],

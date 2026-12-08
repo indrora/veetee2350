@@ -2,8 +2,10 @@
  * serial.h — the hardware UART on the 40-pin header, as the terminal's
  * communication line (the other choice is the USB CDC port, usbio.h).
  *
- * Wiring (Waveshare RP2350-PiZero header, docs/hat.md; the HAT puts an
- * RS-232 transceiver on these):
+ * Which UART and pins is the board's to say (machine.h), and a board
+ * may have two (the RP2350 Pi Console: a 3.3 V header and an RS-232
+ * port); one runs at a time. On the Waveshare RP2350-PiZero's header
+ * (docs/hat.md; the HAT puts an RS-232 transceiver on these):
  *
  *   UART1 TX   GPIO 4   header pin 8     (the Pi's TXD position)
  *   UART1 RX   GPIO 5   header pin 10    (the Pi's RXD position)
@@ -40,10 +42,13 @@ struct serial_format {
 };
 
 /*
- * Start (or restart, with a new format) the UART: claims GPIO 4 and 5,
- * and 6 and 7 with flow control. Bytes received before are dropped.
+ * Start (or restart, with a new format) the board's UART number `port`
+ * (an index into machine.serial: machine.h), stopping whichever was
+ * running: claims its TX and RX pins, and CTS and RTS with flow control
+ * where the port has them. Bytes received before are dropped. False,
+ * with nothing running, if the board has no such port.
  */
-void	serial_begin(const struct serial_format *format);
+bool	serial_begin(unsigned port, const struct serial_format *format);
 /* Stop it and give the pins back (inputs, pulled up). */
 void	serial_end(void);
 

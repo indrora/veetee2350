@@ -13,8 +13,7 @@
  * may configure it but a power driver that means to. It is not in
  * struct machine yet precisely so that nothing can.
  *
- * Not driven yet: the USB host port, PS/2, the RS-232 port, PSRAM, the
- * power button, HDMI hot-plug and DDC.
+ * Not driven yet: PS/2, PSRAM, the power button and HDMI hot-plug.
  *
  * Layering: hal. Only compiled into builds for this board. This file
  * includes nothing from the pico-sdk, so the board header's SDK-style
@@ -29,20 +28,32 @@
 const struct machine machine = {
 	.name = "RP2350 Pi Console rev A",
 	.led = PICO_DEFAULT_LED_PIN,	/* ACT, white */
-	.serial = {
+	.serial = {{
 		/*
 		 * UART1 on the 3-pin JST-SH (3V3 logic, the Raspberry Pi
-		 * debug-connector pinout), not the RS-232 port on UART0:
-		 * serial.c drives one UART for now, and this is the one a
-		 * USB-TTL adapter plugs straight into during bring-up. No
-		 * flow control lines on that connector.
+		 * debug-connector pinout): the one a USB-TTL adapter plugs
+		 * straight into. No flow control lines on that connector.
+		 * First, because it was the only one for a while and
+		 * settings saved then say "UART" and mean this.
 		 */
+		.label = "TTL  (3-pin header, 3.3 V)",
 		.uart = 1,
 		.tx = RP2350_PI_CONSOLE_UART1_TX_PIN,
 		.rx = RP2350_PI_CONSOLE_UART1_RX_PIN,
 		.cts = -1,
 		.rts = -1,
-	},
+	}, {
+		/*
+		 * UART0 through the SP3232, on the RJ45 in the Cisco
+		 * console pinout: real RS-232 levels, with RTS and CTS.
+		 */
+		.label = "RS-232  (RJ45, Cisco pinout)",
+		.uart = 0,
+		.tx = RP2350_PI_CONSOLE_UART0_TX_PIN,
+		.rx = RP2350_PI_CONSOLE_UART0_RX_PIN,
+		.cts = RP2350_PI_CONSOLE_UART0_CTS_PIN,
+		.rts = RP2350_PI_CONSOLE_UART0_RTS_PIN,
+	}},
 	.usbh = {
 		/*
 		 * The USB-A socket. GPIO 32/33 are outside a PIO block's

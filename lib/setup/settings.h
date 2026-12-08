@@ -108,6 +108,14 @@ enum profiler_bar_mode {
 enum line_port {
 	LINE_USB,
 	LINE_UART,
+	/*
+	 * A board's second UART, where it has one (the RP2350 Pi Console:
+	 * UART is its 3.3 V header, this its RS-232 port). Which boards do
+	 * is not this layer's to know: SET-UP is told (setup_set_ports)
+	 * and offers only what exists, and the app falls back to USB for a
+	 * stored value its board can't honour.
+	 */
+	LINE_UART2,
 	LINE_PORT_COUNT
 };
 

@@ -8,7 +8,7 @@
   native`. Two boards, one tree: `docs/plan-board-split.md`. Pins and
   PIO blocks live in `lib/hal/machine_<board>.c`, never in a driver.
 - Hardware, hw2: DVI on HSTX, GPIO 12-19 (`lib/hal/video_hstx.c`;
-  only 640x480 @ 60 has been tried); USB host on GPIO 32/33 (PIO-USB patch 7). The monitor's EDID is read at boot (`lib/hal/ddc.c`, parsed by `lib/edid`) and decides which video modes SET-UP takes on trial (devlog 038: one boot, Enter keeps, else the old mode). If `pio run -t upload` can't find the board, do the 1200-baud touch and `picotool load -x` by hand. `console-debug`
+  only 640x480 @ 60 has been tried); USB host on GPIO 32/33 (PIO-USB patch 7). Two UARTs: SET-UP's Port "TTL" is UART1 on the 3-pin header (GPIO 20/21), "RS-232" is UART0 on the RJ45 (GPIO 28-31, untested). The monitor's EDID is read at boot (`lib/hal/ddc.c`, parsed by `lib/edid`) and decides which video modes SET-UP takes on trial (devlog 038: one boot, Enter keeps, else the old mode). If `pio run -t upload` can't find the board, do the 1200-baud touch and `picotool load -x` by hand. `console-debug`
   for the automation HID, `console-stats` for numbers,
   `console-headless` for no video at all, `console-bringup` for one
   line on UART1 (GPIO 20, 115200) at boot. **Never configure GPIO
@@ -34,8 +34,8 @@
 - Boot splash: replace `assets/splash.png` (256x256, RGB565; its top-right pixel fills the screen), then
   build: a pre-build step (tools/pio_splash.py) regenerates
   `lib/render/splash_image.c` whenever the PNG changed.
-- Check the screen: `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2"
-  -frames:v 1 capture.jpg` from the user's Terminal panel (needs camera
+- Check the screen: `ffmpeg -f avfoundation -framerate 30 -pixel_format uyvy422
+  -i "EVGA XR1 Lite Capture Box Video" -frames:v 1 capture.jpg` from the user's Terminal panel (needs camera
   permission the agent sandbox lacks).
 - Keep the devlog: every micro-milestone gets `docs/devlog/NNN-slug.md`
   with a capture in `docs/devlog/img/` and a short blog-style write-up,
