@@ -7,9 +7,11 @@
   console` (the RP2350 Pi Console, "hw2"). Host tests: `pio test -e
   native`. Two boards, one tree: `docs/plan-board-split.md`. Pins and
   PIO blocks live in `lib/hal/machine_<board>.c`, never in a driver.
-- Hardware, hw2: no picture yet (`lib/hal/video_none.c`) and no USB
-  host. Bring-up build: `pio run -e console-bringup -t upload`; it says
-  one line on UART1 (GPIO 20, 115200) at boot. **Never configure GPIO
+- Hardware, hw2: DVI on HSTX, GPIO 12-19 (`lib/hal/video_hstx.c`;
+  only 640x480 @ 60 has been tried); no USB host yet. `console-debug`
+  for the automation HID, `console-stats` for numbers,
+  `console-headless` for no video at all, `console-bringup` for one
+  line on UART1 (GPIO 20, 115200) at boot. **Never configure GPIO
   44 there: low switches the board off.**
 - Hardware: Waveshare RP2350-PiZero (RP2350B). DVI TMDS on GPIO 32–39
   (PIO GPIO base must be 16), see `lib/hal/video.c`. HAT pinout (UART,

@@ -41,14 +41,19 @@
 /*
  * The one difference a struct can't carry is which video driver's file
  * is compiled at all; each board names it here, and the driver's file
- * is wrapped in #ifdef VEETEE_VIDEO_... (video.c, video_none.c).
+ * is wrapped in #ifdef VEETEE_VIDEO_... (video.c, video_hstx.c,
+ * video_none.c).
  */
 #if defined(VEETEE_BOARD_PIZERO)
 /* Waveshare RP2350-PiZero: machine_pizero.c */
 #define VEETEE_VIDEO_PIO	1	/* libdvi on PIO: video.c */
 #elif defined(VEETEE_BOARD_CONSOLE)
 /* RP2350 Pi Console rev A, "hw2": machine_console.c */
-#define VEETEE_VIDEO_NONE	1	/* no picture yet: video_none.c */
+#ifdef VEETEE_HEADLESS
+#define VEETEE_VIDEO_NONE	1	/* no picture: video_none.c */
+#else
+#define VEETEE_VIDEO_HSTX	1	/* the chip's HSTX: video_hstx.c */
+#endif
 #else
 #error "no board chosen: build with one -DVEETEE_BOARD_... (platformio.ini)"
 #endif
@@ -96,6 +101,19 @@ struct machine {
 		uint8_t	 miso;
 		uint8_t	 cs;		/* a plain GPIO, driven by SdFat */
 	} sd;
+
+	/*
+	 * DVI on HSTX (video_hstx.c; nobody else reads this, and it is
+	 * all zeroes on a board whose DVI isn't there). HSTX's eight
+	 * outputs are fixed to GPIO 12-19, output bit n on GPIO 12 + n,
+	 * but which pair carries what, and which leg of a pair is
+	 * positive, is wiring: these are the output bits of the positive
+	 * legs. The negative leg is always the pair's other bit, bit ^ 1.
+	 */
+	struct {
+		uint8_t	 clk_p_bit;
+		uint8_t	 lane_p_bit[3];	/* D0 (blue), D1 (green), D2 (red) */
+	} hstx;
 };
 
 extern const struct machine machine;

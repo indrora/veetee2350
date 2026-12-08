@@ -354,3 +354,15 @@ buys (more Sixel pages, scrollback, colour depth).
 
   Still owed on the Waveshare board: everything since step 1a. All six
   `pizero*` envs build and the host tests pass, nothing more.
+- 2026-12-07: **phase 3, stage A: hw2 has a picture** (devlog 035).
+  `video_hstx.c`: three chained DMA channels, one buffer a scanline,
+  the interrupt alone on core 1; the producer side is a copy of
+  `video.c`'s (to be shared in step 1c). `render_planner_beam`, i.e.
+  `render.c` as it is, unchanged. `video_none.c` stays, behind
+  `env:console-headless`. 640x480 @ 60 measured: render 2773 avg / 3531
+  max of 8000 cycles a line, 60.0 frames/s, no starved lines. The other
+  six modes are untested on HSTX. The lane map is in `struct machine`.
+
+  Stage B (a run planner) has no case yet at these numbers. The
+  concurrency audit for rendering on core 1 wasn't needed: core 0 still
+  renders.

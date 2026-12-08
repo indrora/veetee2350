@@ -15,7 +15,9 @@ import sys
 from pathlib import Path
 
 OBJDUMP = Path.home() / ".platformio/packages/toolchain-rp2040-earlephilhower/bin/arm-none-eabi-objdump"
-ROOTS = ["core1_scanout", "dvi_dma0_irq", "dvi_dma1_irq"]
+# video.c's (libdvi's two DMA IRQs) and video_hstx.c's (scanout_irq);
+# a build has one driver or the other, and a root it lacks is skipped.
+ROOTS = ["core1_scanout", "dvi_dma0_irq", "dvi_dma1_irq", "scanout_irq"]
 
 # Flash calls that are acceptable, and why. Anything else fails the audit.
 ALLOWED = {

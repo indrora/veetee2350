@@ -13,6 +13,9 @@
  * may configure it but a power driver that means to. It is not in
  * struct machine yet precisely so that nothing can.
  *
+ * Not driven yet: the USB host port, PS/2, the RS-232 port, PSRAM, the
+ * power button, HDMI hot-plug and DDC.
+ *
  * Layering: hal. Only compiled into builds for this board. This file
  * includes nothing from the pico-sdk, so the board header's SDK-style
  * defaults (PICO_DEFAULT_...) are seen by nobody but us.
@@ -59,6 +62,21 @@ const struct machine machine = {
 		.mosi = RP2350_PI_CONSOLE_SD_SPI_MOSI_PIN,
 		.miso = RP2350_PI_CONSOLE_SD_SPI_MISO_PIN,
 		.cs = RP2350_PI_CONSOLE_SD_SPI_CS_PIN,
+	},
+	.hstx = {
+		/*
+		 * Pairs in the order CK, D0, D1, D2 from GPIO 12 up, and
+		 * the even GPIO is the negative leg of every one: so the
+		 * positive legs are the odd output bits, 1, 3, 5 and 7.
+		 * (The Pico DVI Sock that pico-examples drives has it the
+		 * other way round, and its pairs in another order.)
+		 */
+		.clk_p_bit = RP2350_PI_CONSOLE_HSTX_CK_P_BIT,
+		.lane_p_bit = {
+			RP2350_PI_CONSOLE_HSTX_D0_P_BIT,
+			RP2350_PI_CONSOLE_HSTX_D1_P_BIT,
+			RP2350_PI_CONSOLE_HSTX_D2_P_BIT,
+		},
 	},
 };
 
