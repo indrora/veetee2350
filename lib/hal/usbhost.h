@@ -1,8 +1,9 @@
 /*
  * usbhost.h — the board's second USB port, as a host: keyboards.
  *
- * Wiring (Waveshare RP2350-PiZero "PIO-USB" port): D+ GPIO 28, D- GPIO
- * 29, VBUS straight from 5 V (no switch). There's no USB host controller
+ * Wiring: the board's to say (machine.h). On the Waveshare
+ * RP2350-PiZero it is the "PIO-USB" port: D+ GPIO 28, D- GPIO 29, VBUS
+ * straight from 5 V (no switch). There's no USB host controller
  * there; Pico-PIO-USB (sekigon-gonnoc, MIT, fetched by PlatformIO) does
  * USB full/low speed in software on PIO 1, under TinyUSB's host stack
  * (root port 1; the native port 0 stays our CDC device).

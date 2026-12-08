@@ -6,10 +6,10 @@
  * what switches that on: tusb_config_rp2040.h enables the PIO-USB host
  * when the header can be found.
  *
- * PIO and DMA: PIO 0 is the DVI output (rebased to GPIO 16-47), so
- * PIO-USB transmits on PIO 1 and receives (with its end-of-packet
- * detector) on PIO 2; both default windows (GPIO 0-31) cover 28 and 29.
- * Not one block for both: the two programs each use PIO interrupt flag 1
+ * PIO and DMA: PIO-USB transmits on one PIO block and receives (with
+ * its end-of-packet detector) on another, and which two, like the pins,
+ * is the board's to say (machine.h; on the Waveshare board PIO 0 is the
+ * DVI output, so they are 1 and 2). Not one block for both: the two programs each use PIO interrupt flag 1
  * for something different, and in one block they trip each other
  * (every SETUP failed; lib/pico_pio_usb/PATCHES.md, patch 3). The
  * transmit DMA channel is fixed in its config (channel 0 by default,
@@ -76,10 +76,16 @@ usbhost_refresh(void)
 #include "ps2port.h"
 #include "tusb.h"
 #include "host/hcd.h"
+#include "machine.h"
 #include "usbio.h"
 
-#define USBHOST_PIN_DP		28
-#define USBHOST_PIN_DM		29
+/*
+ * The port's pins, from the board (machine.h). Not constants any more:
+ * each use reads the machine, which costs a load nobody here will
+ * notice (nothing in this file runs once a scanline).
+ */
+#define USBHOST_PIN_DP		((unsigned)machine.usbh.dp)
+#define USBHOST_PIN_DM		((unsigned)machine.usbh.dp + 1u)
 #define USBHOST_RHPORT		1	/* TinyUSB: PIO-USB is root port 1 */
 #define USBHOST_KEYBOARDS	4
 
@@ -220,10 +226,11 @@ usbhost_init(usbhost_report_fn report, usbhost_event_fn event, void *ctx)
 	 * ns (full speed) and 667 ns (low speed). Checked on the board in
 	 * every mode (devlog 028).
 	 */
-	config.pin_dp = USBHOST_PIN_DP;
-	config.pio_tx_num = 1;
+	config.pin_dp = (uint8_t)USBHOST_PIN_DP;
+	config.pio_tx_num = machine.usbh.pio_tx;
 	config.sm_tx = 0;
-	config.pio_rx_num = 2;	/* not 1: see the PIO note at the top */
+	/* Not the transmit block: see the PIO note at the top. */
+	config.pio_rx_num = machine.usbh.pio_rx;
 	config.sm_rx = 0;
 	config.sm_eop = 1;
 	/* A free channel: claimed to find it, released for PIO-USB to

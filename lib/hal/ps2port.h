@@ -2,10 +2,10 @@
  * ps2port.h — a PS/2 receiver on the USB host port's pins (devlog 033).
  *
  * A combo keyboard that came up in PS/2 mode (lib/input/ps2kbd.h says
- * why) clocks bytes out on D+ (GPIO 28, the clock) and D- (GPIO 29, the
- * data). This reads them with a PIO state machine borrowed from whichever
- * of PIO 1 / PIO 2 has room next to PIO-USB, which usbhost.c has paused
- * first. Receive only: no LED or typematic commands go back to the
+ * why) clocks bytes out on D+ (the clock) and D- (the data); which
+ * GPIOs those are is the board's to say (machine.h). This reads them
+ * with a PIO state machine borrowed from whichever of PIO-USB's two
+ * blocks has room, PIO-USB having been paused by usbhost.c first. Receive only: no LED or typematic commands go back to the
  * keyboard, so its lock lights stay dark (hidkbd keeps the lock states).
  *
  * Electrically fine: the keyboard pulls its lines to 5 V, and RP2350

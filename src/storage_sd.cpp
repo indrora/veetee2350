@@ -19,13 +19,9 @@
 #include <SdFat.h>
 
 extern "C" {
+#include "machine.h"
 #include "storage.h"
 }
-
-#define PIN_SD_SCK	30
-#define PIN_SD_MOSI	31
-#define PIN_SD_MISO	40
-#define PIN_SD_CS	43
 
 /*
  * 25 MHz is the SPI-mode ceiling for standard SD cards. The SPI block's
@@ -56,15 +52,19 @@ storage_mount(void)
 	if (mounted)
 		return true;
 	if (!spi_pins_set) {
-		/* SPI1 on the TF slot's pins; only valid on the RP2350B. */
-		if (!SPI1.setSCK(PIN_SD_SCK) || !SPI1.setTX(PIN_SD_MOSI) ||
-		    !SPI1.setRX(PIN_SD_MISO)) {
+		/*
+		 * SPI1 on the card slot's pins, which are the board's to
+		 * say (machine.h); only valid on the RP2350B.
+		 */
+		if (!SPI1.setSCK(machine.sd.sck) ||
+		    !SPI1.setTX(machine.sd.mosi) ||
+		    !SPI1.setRX(machine.sd.miso)) {
 			last_error = "SD pins rejected by SPI1";
 			return false;
 		}
 		spi_pins_set = true;
 	}
-	if (!volume.begin(SdSpiConfig(PIN_SD_CS, DEDICATED_SPI, SD_CLOCK_HZ,
+	if (!volume.begin(SdSpiConfig(machine.sd.cs, DEDICATED_SPI, SD_CLOCK_HZ,
 	    &SPI1))) {
 		volume.end();
 		last_error = "no card / not FAT";

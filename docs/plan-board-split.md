@@ -258,7 +258,11 @@ cutting `render.c`, any change to PIO-USB, the `console` envs.
 5. SD on its moved pins.
 6. PSRAM: size, a pattern test, and the test again after a sysclk change
    and after a settings save (`psram_reinit_timing()` next to
-   `board_flash_timing()`).
+   `board_flash_timing()`). The parts as fitted (from the user,
+   2026-12-07): flash W25Q128JVSIQ, PSRAM APS6404L-3SQR-ZR. Check the
+   core's default PSRAM clock ceiling (`RP2350_PSRAM_MAX_SCK_HZ`,
+   109 MHz) against that part's datasheet (`../vt2350-hw2/datasheets`)
+   before trusting it.
 
 ### Phase 3: HSTX
 
@@ -323,3 +327,10 @@ buys (more Sixel pages, scrollback, colour depth).
   hw2 that leans on a pull-down that weak. Workaround if so: keep that
   pad's input buffer off except while sampling. Unverified; check
   before writing the hot-plug code (phase 5).
+- 2026-12-07: **step 1a done, not yet run on a board.** `[firmware]`
+  base section and `-DVEETEE_BOARD_PIZERO`; `machine.h` and
+  `machine_pizero.c`; `usbhost.c`, `ps2port.c` and `storage_sd.cpp` read
+  their pins and PIO blocks from it. All six `pizero*` envs build, 153
+  host tests pass, the core 1 audit is clean, text grew 104 bytes
+  (822824 to 822928). Owed: a USB keyboard and an SD mount on the
+  Waveshare board.

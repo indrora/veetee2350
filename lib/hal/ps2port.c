@@ -32,6 +32,8 @@
 #include "hardware/pio_instructions.h"
 #include "pico/time.h"
 
+#include "machine.h"
+
 #define FRAME_BITS	11
 #define SM_HZ		2000000
 #define IDLE_US		200	/* clock high this long: between frames */
@@ -63,7 +65,14 @@ restart_sm(void)
 bool
 ps2port_start(unsigned clock_pin, unsigned data_pin)
 {
-	static const PIO candidates[] = {pio1, pio2};
+	/*
+	 * The two blocks PIO-USB has, paused: the only ones whose pin
+	 * window is sure to cover its pins, which are ours now.
+	 */
+	const PIO candidates[] = {
+		pio_get_instance(machine.usbh.pio_tx),
+		pio_get_instance(machine.usbh.pio_rx),
+	};
 
 	program_words[0] = (uint16_t)pio_encode_wait_gpio(true, clock_pin);
 	program_words[1] = (uint16_t)pio_encode_wait_gpio(false, clock_pin);
