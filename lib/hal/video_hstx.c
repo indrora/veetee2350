@@ -140,10 +140,9 @@ static volatile bool in_gap = true;
  * A mode's timing: pixels and lines of front porch, sync and back porch
  * around the active picture, sync polarities (true: the pulse is high),
  * the TMDS bit clock (10 x the pixel clock), and the core voltage that
- * clock wants. The numbers are those of the PIO driver's modes (libdvi's
- * dvi_timing.c and video.c, which says where each comes from), so one
- * resolution setting means one signal on either board. Voltages
- * likewise. In flash: read by video_init on core 0, never by core 1.
+ * clock wants. Filled by video_init from lib/videomode's table, which
+ * the PIO driver uses too: one resolution setting, one signal, on
+ * either board.
  */
 struct hstx_timing {
 	uint16_t	 h_front, h_sync, h_back, h_active;
@@ -151,41 +150,6 @@ struct hstx_timing {
 	bool		 h_positive, v_positive;
 	uint32_t	 bit_clk_khz;
 	enum vreg_voltage vreg;
-};
-
-static const struct hstx_timing mode_hw[VIDEO_MODE_FIXED_COUNT] = {
-	[VIDEO_MODE_640x480] = {16, 96, 48, 640, 10, 2, 33, 480,
-	    false, false, 252'000, VREG_VOLTAGE_1_20},
-	[VIDEO_MODE_720x480] = {16, 62, 60, 720, 9, 6, 30, 480,
-	    false, false, 270'000, VREG_VOLTAGE_1_20},
-	[VIDEO_MODE_800x480] = {24, 72, 96, 800, 3, 10, 7, 480,
-	    false, true, 295'200, VREG_VOLTAGE_1_20},
-	[VIDEO_MODE_960x540] = {16, 32, 96, 960, 2, 6, 15, 540,
-	    true, true, 372'000, VREG_VOLTAGE_1_30},
-	[VIDEO_MODE_1280x720] = {110, 40, 220, 1280, 5, 5, 20, 720,
-	    true, true, 372'000, VREG_VOLTAGE_1_30},
-	[VIDEO_MODE_1280x720_24] = {110, 40, 220, 1280, 5, 5, 20, 720,
-	    true, true, 297'000, VREG_VOLTAGE_1_20},
-	[VIDEO_MODE_640x480_72] = {24, 40, 128, 640, 9, 3, 28, 480,
-	    false, false, 315'000, VREG_VOLTAGE_1_25},
-	/*
-	 * CVT reduced blanking (v1): 160 pixels of horizontal blanking
-	 * (48 front, 32 sync, 80 back), hsync positive, vsync negative
-	 * and 4 lines long for 4:3, 3 lines of front porch. The back
-	 * porch is then whatever makes the frame rate come out, never
-	 * less than CVT's 460 us of vertical blanking:
-	 *   800x600:  36.0 MHz / (960 x 625)   = 60.00 Hz, 667 us
-	 *   1024x768: 37.2 MHz / (1184 x 785)  = 40.02 Hz, 541 us
-	 *   1024x768: 28.8 MHz / (1184 x 811)  = 29.99 Hz, 1768 us
-	 * All three clocks are multiples of 12 MHz (the USB host's PIO
-	 * wants that) and exact from the crystal.
-	 */
-	[VIDEO_MODE_800x600] = {48, 32, 80, 800, 3, 4, 18, 600,
-	    true, false, 360'000, VREG_VOLTAGE_1_30},
-	[VIDEO_MODE_1024x768_40] = {48, 32, 80, 1024, 3, 4, 10, 768,
-	    true, false, 372'000, VREG_VOLTAGE_1_30},
-	[VIDEO_MODE_1024x768_30] = {48, 32, 80, 1024, 3, 4, 36, 768,
-	    true, false, 288'000, VREG_VOLTAGE_1_20},
 };
 
 /* The running mode; fixed after video_init. */
@@ -740,9 +704,10 @@ dma_configure(void)
 }
 
 /*
- * Core voltage for a generated mode's clock (the fixed modes carry
- * theirs in the table): the same steps as that table, which follow
- * PicoDVI's notes: 1.20 V to 300 MHz, 1.25 V to 330, 1.30 V above.
+ * Core voltage for a bit clock (= sysclk), after PicoDVI's notes: 1.20 V
+ * to 300 MHz, 1.25 V to 330, 1.30 V above ("slower silicon may need the
+ * full 1.3" at 372, so we take it). 1.30 V is the most the RP2350's
+ * regulator gives without unlocking.
  */
 static enum vreg_voltage
 vreg_for(uint32_t bit_clk_khz)
@@ -757,26 +722,23 @@ vreg_for(uint32_t bit_clk_khz)
 void
 video_init(unsigned mode, video_scanline_fn scanline, void *ctx)
 {
-	/* A monitor slot's timing (lib/videomode), copied: in RAM. */
-	static struct hstx_timing generated;
+	/*
+	 * The mode's timing (lib/videomode: the fixed table, or one made
+	 * for the monitor), copied into RAM with its core voltage. An
+	 * empty slot or a wild id has none: the mode every sink takes.
+	 */
+	static struct hstx_timing running;
 	const struct video_timing *made = video_mode_timing(mode);
-	const struct hstx_timing *timing;
 
-	if (made != nullptr) {
-		generated = (struct hstx_timing){
-			made->h_front, made->h_sync, made->h_back,
-			made->h_active, made->v_front, made->v_sync,
-			made->v_back, made->v_active, made->h_positive,
-			made->v_positive, made->bit_clk_khz,
-			vreg_for(made->bit_clk_khz),
-		};
-		timing = &generated;
-	} else {
-		/* Also an empty slot or a wild id: the safe mode. */
-		if (mode >= VIDEO_MODE_FIXED_COUNT)
-			mode = VIDEO_MODE_640x480;
-		timing = &mode_hw[mode];
-	}
+	if (made == nullptr)
+		made = video_mode_timing(VIDEO_MODE_640x480);
+	running = (struct hstx_timing){
+		made->h_front, made->h_sync, made->h_back, made->h_active,
+		made->v_front, made->v_sync, made->v_back, made->v_active,
+		made->h_positive, made->v_positive, made->bit_clk_khz,
+		vreg_for(made->bit_clk_khz),
+	};
+	const struct hstx_timing *timing = &running;
 
 	scanline_fn = scanline;
 	scanline_ctx = ctx;

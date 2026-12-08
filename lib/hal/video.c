@@ -108,117 +108,6 @@ static const struct dvi_serialiser_cfg pizero_dvi_cfg = {
 
 static struct dvi_inst dvi0;
 
-/*
- * Hardware side of each entry in video_modes[]: the libdvi timing (whose
- * bit clock becomes sysclk) and the core voltage. Voltages follow
- * PicoDVI's notes (1.2 V up to ~300 MHz, 1.25 V at 372 MHz "slower silicon
- * may need the full 1.3"); we take 1.30 V at 372 MHz for margin. 1.30 V is
- * the highest the RP2350 regulator allows without unlocking.
- */
-/*
- * 1280x720 at 24 Hz: libdvi's 720p30 frame (1650 x 750 total) with the
- * pixel clock scaled from 37.125 to 29.7 MHz. Not const, so it lives in
- * RAM: core 1's DMA IRQ reads the timing, and core 1 must never touch
- * flash (tools/core1_audit.py).
- */
-static struct dvi_timing timing_1280x720p_24hz = {
-	.h_sync_polarity = true,
-	.h_front_porch = 110,
-	.h_sync_width = 40,
-	.h_back_porch = 220,
-	.h_active_pixels = 1280,
-	.v_sync_polarity = true,
-	.v_front_porch = 5,
-	.v_sync_width = 5,
-	.v_back_porch = 20,
-	.v_active_lines = 720,
-	.bit_clk_khz = 297000,
-};
-
-/*
- * 640x480 at 72 Hz, VESA DMT: 31.5 MHz, 832 x 520 total, both syncs
- * negative. 315 MHz is exact from the 12 MHz crystal (VCO 1260 MHz / 4),
- * at 1.25 V: between PicoDVI's 1.2 V near 300 MHz and our 1.3 V at 372.
- * In RAM for the same reason as the 24 Hz timing above.
- */
-static struct dvi_timing timing_640x480p_72hz = {
-	.h_sync_polarity = false,
-	.h_front_porch = 24,
-	.h_sync_width = 40,
-	.h_back_porch = 128,
-	.h_active_pixels = 640,
-	.v_sync_polarity = false,
-	.v_front_porch = 9,
-	.v_sync_width = 3,
-	.v_back_porch = 28,
-	.v_active_lines = 480,
-	.bit_clk_khz = 315000,
-};
-
-/*
- * 800x600 at 60 Hz and 1024x768 at 40 and 30 Hz with CVT's reduced
- * blanking: the numbers and where they come from are in video_hstx.c's
- * table, which must match. NOT YET RUN ON THIS DRIVER. In RAM as above.
- */
-static struct dvi_timing timing_800x600p_60hz_rb = {
-	.h_sync_polarity = true,
-	.h_front_porch = 48,
-	.h_sync_width = 32,
-	.h_back_porch = 80,
-	.h_active_pixels = 800,
-	.v_sync_polarity = false,
-	.v_front_porch = 3,
-	.v_sync_width = 4,
-	.v_back_porch = 18,
-	.v_active_lines = 600,
-	.bit_clk_khz = 360000,
-};
-
-static struct dvi_timing timing_1024x768p_40hz_rb = {
-	.h_sync_polarity = true,
-	.h_front_porch = 48,
-	.h_sync_width = 32,
-	.h_back_porch = 80,
-	.h_active_pixels = 1024,
-	.v_sync_polarity = false,
-	.v_front_porch = 3,
-	.v_sync_width = 4,
-	.v_back_porch = 10,
-	.v_active_lines = 768,
-	.bit_clk_khz = 372000,
-};
-
-static struct dvi_timing timing_1024x768p_30hz_rb = {
-	.h_sync_polarity = true,
-	.h_front_porch = 48,
-	.h_sync_width = 32,
-	.h_back_porch = 80,
-	.h_active_pixels = 1024,
-	.v_sync_polarity = false,
-	.v_front_porch = 3,
-	.v_sync_width = 4,
-	.v_back_porch = 36,
-	.v_active_lines = 768,
-	.bit_clk_khz = 288000,
-};
-
-static const struct {
-	const struct dvi_timing	*timing;
-	enum vreg_voltage	 vreg;
-} mode_hw[VIDEO_MODE_FIXED_COUNT] = {
-	[VIDEO_MODE_640x480] = {&dvi_timing_640x480p_60hz, VREG_VOLTAGE_1_20},
-	[VIDEO_MODE_720x480] = {&dvi_timing_720x480p_60hz, VREG_VOLTAGE_1_20},
-	[VIDEO_MODE_800x480] = {&dvi_timing_800x480p_60hz, VREG_VOLTAGE_1_20},
-	[VIDEO_MODE_960x540] = {&dvi_timing_960x540p_60hz, VREG_VOLTAGE_1_30},
-	[VIDEO_MODE_1280x720] = {&dvi_timing_1280x720p_30hz, VREG_VOLTAGE_1_30},
-	[VIDEO_MODE_1280x720_24] = {&timing_1280x720p_24hz, VREG_VOLTAGE_1_20},
-	[VIDEO_MODE_640x480_72] = {&timing_640x480p_72hz, VREG_VOLTAGE_1_25},
-	[VIDEO_MODE_800x600] = {&timing_800x600p_60hz_rb, VREG_VOLTAGE_1_30},
-	[VIDEO_MODE_1024x768_40] = {&timing_1024x768p_40hz_rb,
-	    VREG_VOLTAGE_1_30},
-	[VIDEO_MODE_1024x768_30] = {&timing_1024x768p_30hz_rb,
-	    VREG_VOLTAGE_1_20},
-};
 
 /* The running mode's size; fixed after video_init. */
 static unsigned active_width;
@@ -514,14 +403,24 @@ video_line_budget(void)
 }
 
 /*
- * A monitor slot's timing (lib/videomode), copied into libdvi's shape.
- * In RAM like the timings above: core 1's DMA IRQ reads it. NOT YET RUN
- * ON THIS DRIVER (the Waveshare board has no DDC, so nothing fills a
- * slot there; a saved one from another board would still boot here).
+ * The running mode's timing in libdvi's shape, filled by video_init
+ * from lib/videomode's table (which the HSTX driver uses too: one
+ * resolution setting, one signal, on either board). In RAM, not const:
+ * core 1's DMA IRQ reads it, and core 1 must never touch flash
+ * (tools/core1_audit.py). The numbers for 640x480, 720x480, 800x480,
+ * 960x540 and 1280x720 @ 30 are libdvi's own dvi_timing.c ones.
+ *
+ * NOT RUN ON THE WAVESHARE BOARD since the table moved (devlog 044),
+ * nor the modes of devlog 042 and 043 ever.
  */
-static struct dvi_timing timing_generated;
+static struct dvi_timing timing_running;
 
-/* Core voltage for a generated mode's clock: the steps of mode_hw[]. */
+/*
+ * Core voltage for a bit clock (= sysclk), after PicoDVI's notes: 1.20 V
+ * to 300 MHz, 1.25 V to 330, 1.30 V above ("slower silicon may need the
+ * full 1.3" at 372, so we take it). 1.30 V is the most the RP2350's
+ * regulator gives without unlocking.
+ */
 static enum vreg_voltage
 vreg_for(uint32_t bit_clk_khz)
 {
@@ -536,32 +435,25 @@ void
 video_init(unsigned mode, video_scanline_fn scanline, void *ctx)
 {
 	const struct video_timing *made = video_mode_timing(mode);
-	const struct dvi_timing *timing;
-	enum vreg_voltage vreg;
 
-	if (made != nullptr) {
-		timing_generated = (struct dvi_timing){
-			.h_sync_polarity = made->h_positive,
-			.h_front_porch = made->h_front,
-			.h_sync_width = made->h_sync,
-			.h_back_porch = made->h_back,
-			.h_active_pixels = made->h_active,
-			.v_sync_polarity = made->v_positive,
-			.v_front_porch = made->v_front,
-			.v_sync_width = made->v_sync,
-			.v_back_porch = made->v_back,
-			.v_active_lines = made->v_active,
-			.bit_clk_khz = made->bit_clk_khz,
-		};
-		timing = &timing_generated;
-		vreg = vreg_for(made->bit_clk_khz);
-	} else {
-		/* Also an empty slot or a wild id: the safe mode. */
-		if (mode >= VIDEO_MODE_FIXED_COUNT)
-			mode = VIDEO_MODE_640x480;
-		timing = mode_hw[mode].timing;
-		vreg = mode_hw[mode].vreg;
-	}
+	/* An empty slot or a wild id: the mode every sink takes. */
+	if (made == nullptr)
+		made = video_mode_timing(VIDEO_MODE_640x480);
+	timing_running = (struct dvi_timing){
+		.h_sync_polarity = made->h_positive,
+		.h_front_porch = made->h_front,
+		.h_sync_width = made->h_sync,
+		.h_back_porch = made->h_back,
+		.h_active_pixels = made->h_active,
+		.v_sync_polarity = made->v_positive,
+		.v_front_porch = made->v_front,
+		.v_sync_width = made->v_sync,
+		.v_back_porch = made->v_back,
+		.v_active_lines = made->v_active,
+		.bit_clk_khz = made->bit_clk_khz,
+	};
+	const struct dvi_timing *timing = &timing_running;
+	enum vreg_voltage vreg = vreg_for(made->bit_clk_khz);
 
 	scanline_fn = scanline;
 	scanline_ctx = ctx;

@@ -90,8 +90,8 @@ video_mode_is_monitor(unsigned id)
  */
 const struct video_mode *video_mode(unsigned id);
 
-/* A monitor slot's generated timing; nullptr for a fixed mode (the
- * drivers have their own tables for those) or an empty slot. */
+/* Mode `id`'s timing: a fixed mode's from the table, a monitor slot's
+ * as generated. nullptr for an empty slot or an id out of range. */
 const struct video_timing *video_mode_timing(unsigned id);
 
 /* Put width x height in slot `id`. False (slot emptied): no timing
@@ -111,6 +111,39 @@ bool	video_mode_define(unsigned id, unsigned width, unsigned height);
  * crosses a restart as a bare id).
  */
 void	video_modes_from_edid(const struct edid_info *info, int pinned);
+
+/*
+ * Can we show a size the monitor lists, and if not, why not? This is
+ * arithmetic, not a guess:
+ *
+ *   TOO_BIG     wider than the line buffers or taller than the
+ *               renderer's tables (VIDEO_MAX_WIDTH, VIDEO_MAX_HEIGHT),
+ *               or an odd width.
+ *   INTERLACED  neither driver sends fields.
+ *   TOO_SLOW    it fits, but even with the least blanking CVT allows
+ *               and the fastest clock, the frame rate (`best_hz`; 0:
+ *               under VIDEOMODE_MIN_REFRESH) is below what the monitor
+ *               takes: its range's floor, or the listed rate if that
+ *               is lower, or VIDEOMODE_ASSUMED_MIN_REFRESH with no
+ *               range given.
+ *
+ * The clock is the wall: 37.2 MHz of pixels. Both drivers run sysclk at
+ * the TMDS bit clock, 10 x the pixel clock, and 372 MHz is the RP2350's
+ * limit at 1.3 V. HSTX itself goes faster (other firmware sends 640
+ * Mbit/s and more by clocking it at sysclk rather than sysclk / 2), but
+ * that leaves 5 sysclk cycles a pixel, and this renderer takes 5.7 on
+ * one core (video_modes.h). Until it draws on two cores, TOO_SLOW is
+ * final.
+ */
+enum videomode_reach {
+	VIDEOMODE_REACH_YES,
+	VIDEOMODE_REACH_TOO_SLOW,
+	VIDEOMODE_REACH_TOO_BIG,
+	VIDEOMODE_REACH_INTERLACED,
+};
+
+enum videomode_reach videomode_reach(const struct edid_info *info,
+	    const struct edid_mode *listed, unsigned *best_hz);
 
 /* The ids to offer, in SET-UP's order: the fixed ones (video_mode_order)
  * and then the slots that hold something. Returns how many. */

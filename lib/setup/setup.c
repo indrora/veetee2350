@@ -592,16 +592,17 @@ draw_hotkeys(struct setup *setup)
  * short of the right edge. A word is never split (one longer than a row
  * is cut off by put). If the rows run out, the last ends in "...".
  */
-static void
+static unsigned
 draw_wrapped(struct setup *setup, const char *text, unsigned first,
     unsigned end)
 {
 	unsigned width = setup->grid->cols - LABEL_COL - 1;
+	unsigned row = first;
 	char line[96];
 
 	if (width > sizeof(line) - 1)
 		width = sizeof(line) - 1;
-	for (unsigned row = first; row < end && *text != '\0'; row++) {
+	for (; row < end && *text != '\0'; row++) {
 		size_t used = 0;
 
 		for (;;) {
@@ -628,6 +629,46 @@ draw_wrapped(struct setup *setup, const char *text, unsigned first,
 		}
 		put(setup, row, LABEL_COL, line, DIM_FG, MENU_BG);
 	}
+	return row;
+}
+
+/*
+ * Video mode `id`'s timing in a line or two, for whoever is arguing
+ * with a monitor: frames, lines and pixels a second, then each
+ * direction as picture, front porch, sync (with its polarity) and back
+ * porch = total, then the system clock the mode runs the chip at (the
+ * TMDS bit clock).
+ */
+#define TIMING_ROWS	3
+
+static void
+format_timing(unsigned id, char *out, size_t size)
+{
+	const struct video_timing *timing = video_mode_timing(id);
+
+	if (timing == nullptr) {
+		snprintf(out, size, "Timing: none (not a mode).");
+		return;
+	}
+	unsigned h_total = timing->h_active + timing->h_front +
+	    timing->h_sync + timing->h_back;
+	unsigned v_total = timing->v_active + timing->v_front +
+	    timing->v_sync + timing->v_back;
+	unsigned pixel_khz = timing->bit_clk_khz / 10u;
+	unsigned line_hz = pixel_khz * 1000u / h_total;
+	unsigned centihertz = (unsigned)((uint64_t)line_hz * 100u / v_total);
+
+	snprintf(out, size, "Timing: %u.%02u Hz, %u.%u kHz, %u.%02u MHz.  "
+	    "H %u fp %u sync %u%c bp %u = %u.  V %u fp %u sync %u%c bp %u = "
+	    "%u.  Sysclk %u MHz.",
+	    centihertz / 100u, centihertz % 100u,
+	    line_hz / 1000u, line_hz / 100u % 10u,
+	    pixel_khz / 1000u, pixel_khz / 10u % 100u,
+	    timing->h_active, timing->h_front, timing->h_sync,
+	    timing->h_positive ? '+' : '-', timing->h_back, h_total,
+	    timing->v_active, timing->v_front, timing->v_sync,
+	    timing->v_positive ? '+' : '-', timing->v_back, v_total,
+	    timing->bit_clk_khz / 1000u);
 }
 
 /*
@@ -758,6 +799,17 @@ setup_draw(struct setup *setup)
 		    page->count + 1 + PREVIEW_ROWS <= rows) {
 			draw_preview(setup, free_row);
 			free_row += PREVIEW_ROWS + 1;
+		}
+		/* Then the selected video mode's timing: two rows of it
+		 * on a wide screen, three on a narrow one. */
+		if (setup->page == PAGE_DISPLAY &&
+		    free_row + TIMING_ROWS <= top + rows) {
+			char timing[200];
+
+			format_timing(setup->work.resolution, timing,
+			    sizeof(timing));
+			free_row = draw_wrapped(setup, timing, free_row,
+			    free_row + TIMING_ROWS) + 1;
 		}
 		if (setup->page == PAGE_DISPLAY && setup->monitor != nullptr &&
 		    free_row < top + rows)

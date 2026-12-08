@@ -81,7 +81,11 @@ test_monitor_modes(void)
 	video_modes_from_edid(&info, -1);
 
 	press(KEY_ENTER, 0);		/* Display, on Resolution */
+	/* The selected mode's timing is spelt out under the settings. */
+	TEST_ASSERT_TRUE(on_screen("Timing: 60.00 Hz, 31.5 kHz, 25.20 MHz."));
+	TEST_ASSERT_TRUE(on_screen("H 640 fp 16 sync 96- bp 48 = 800."));
 	press(KEY_LEFT, 0);		/* wraps to the last: the slot */
+	TEST_ASSERT_TRUE(on_screen("H 1152 fp 48 sync 32+ bp 80 = 1312."));
 	TEST_ASSERT_EQUAL(VIDEO_MODE_MONITOR_0, setup.work.resolution);
 	TEST_ASSERT_EQUAL(1152, setup.work.monitor_width);
 	TEST_ASSERT_EQUAL(864, setup.work.monitor_height);

@@ -165,7 +165,6 @@ test_fixed_modes(void)
 {
 	TEST_ASSERT_EQUAL(640, video_mode(VIDEO_MODE_640x480)->width);
 	TEST_ASSERT_EQUAL(1024, video_mode(VIDEO_MODE_1024x768_30)->width);
-	TEST_ASSERT_NULL(video_mode_timing(VIDEO_MODE_640x480));
 	/* Out of range: the mode everything takes. */
 	TEST_ASSERT_EQUAL(640, video_mode(200)->width);
 	TEST_ASSERT_FALSE(video_mode_is_monitor(VIDEO_MODE_1024x768_30));
@@ -250,6 +249,62 @@ test_range_limits(void)
 	video_modes_from_edid(&info, -1);
 }
 
+/* Every fixed mode has a timing of its own size; 800x600's is the one
+ * the generator makes. */
+static void
+test_fixed_timings(void)
+{
+	struct video_timing made;
+	unsigned refresh;
+
+	for (unsigned id = 0; id < VIDEO_MODE_FIXED_COUNT; id++) {
+		const struct video_timing *timing = video_mode_timing(id);
+
+		TEST_ASSERT_NOT_NULL(timing);
+		TEST_ASSERT_EQUAL(video_mode(id)->width, timing->h_active);
+		TEST_ASSERT_EQUAL(video_mode(id)->height, timing->v_active);
+		/* Within a hertz: VESA's "72 Hz" is 72.8. */
+		TEST_ASSERT_UINT_WITHIN(1000, video_mode(id)->refresh_hz *
+		    1000u, millihertz(timing));
+		TEST_ASSERT_TRUE(timing->bit_clk_khz <=
+		    VIDEOMODE_MAX_BIT_KHZ);
+	}
+	TEST_ASSERT_TRUE(videomode_fit(800, 600, 60, &made, &refresh));
+	TEST_ASSERT_EQUAL_MEMORY(&made,
+	    video_mode_timing(VIDEO_MODE_800x600), sizeof(made));
+	TEST_ASSERT_NULL(video_mode_timing(VIDEO_MODE_COUNT));
+}
+
+/* What we can't show of a monitor's list, and why. */
+static void
+test_reach(void)
+{
+	struct edid_info info;
+	unsigned best;
+
+	bench_monitor(&info);
+	info.min_v_hz = 56;		/* as the bench monitor really says */
+	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_TOO_BIG,
+	    videomode_reach(&info, &info.modes[0], &best));	/* 1080p */
+	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_YES,
+	    videomode_reach(&info, &info.modes[2], &best));	/* 800x600 */
+	TEST_ASSERT_EQUAL(60, best);
+	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_TOO_SLOW,
+	    videomode_reach(&info, &info.modes[3], &best));	/* 1024x768 */
+	TEST_ASSERT_EQUAL(40, best);
+	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_INTERLACED,
+	    videomode_reach(&info, &info.modes[9], &best));
+	/* Listed at 30 Hz: 40 will do, whatever the range's floor. */
+	info.modes[3].refresh_hz = 30;
+	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_YES,
+	    videomode_reach(&info, &info.modes[3], &best));
+	/* No range given: 50 Hz is assumed, and 40 is short of it. */
+	info.modes[3].refresh_hz = 60;
+	info.has_range = false;
+	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_TOO_SLOW,
+	    videomode_reach(&info, &info.modes[3], &best));
+}
+
 /*
  * A slot defined before the EDID was read (the saved mode) stays where
  * it is, and its size is not given a second slot.
@@ -293,6 +348,8 @@ main(void)
 	RUN_TEST(test_fit_refuses);
 	RUN_TEST(test_fixed_modes);
 	RUN_TEST(test_from_edid);
+	RUN_TEST(test_fixed_timings);
+	RUN_TEST(test_reach);
 	RUN_TEST(test_range_limits);
 	RUN_TEST(test_pinned_slot);
 	return UNITY_END();

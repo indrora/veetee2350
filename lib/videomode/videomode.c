@@ -15,6 +15,45 @@ struct slot {
 static struct slot slots[VIDEO_MONITOR_SLOTS];
 
 /*
+ * The fixed modes' timings: front porch, sync, back porch, active, for
+ * lines and for the frame; sync polarities (true: the pulse is high);
+ * the TMDS bit clock. One table for both video drivers and for SET-UP,
+ * which shows them. Where each comes from:
+ *
+ *   640x480, 720x480, 800x480, 960x540, 1280x720 @ 30: PicoDVI's
+ *     dvi_timing.c, number for number (960x540 is its 372 MHz version
+ *     with short blanking, not CVT's 40.75 MHz one; 1280x720 @ 30 is
+ *     CEA 720p's frame at half the clock).
+ *   1280x720 @ 24: the same frame at 29.7 MHz.
+ *   640x480 @ 72: VESA DMT, 31.5 MHz, 832 x 520 total.
+ *   800x600 and the two 1024x768: CVT reduced blanking, as
+ *     videomode_fit makes it (a test holds 800x600 to that); the back
+ *     porch padded so the frame rate comes out round (devlog 042).
+ */
+static const struct video_timing fixed_timing[VIDEO_MODE_FIXED_COUNT] = {
+	[VIDEO_MODE_640x480] = {16, 96, 48, 640, 10, 2, 33, 480,
+	    false, false, 252'000},
+	[VIDEO_MODE_720x480] = {16, 62, 60, 720, 9, 6, 30, 480,
+	    false, false, 270'000},
+	[VIDEO_MODE_800x480] = {24, 72, 96, 800, 3, 10, 7, 480,
+	    false, true, 295'200},
+	[VIDEO_MODE_960x540] = {16, 32, 96, 960, 2, 6, 15, 540,
+	    true, true, 372'000},
+	[VIDEO_MODE_1280x720] = {110, 40, 220, 1280, 5, 5, 20, 720,
+	    true, true, 372'000},
+	[VIDEO_MODE_1280x720_24] = {110, 40, 220, 1280, 5, 5, 20, 720,
+	    true, true, 297'000},
+	[VIDEO_MODE_640x480_72] = {24, 40, 128, 640, 9, 3, 28, 480,
+	    false, false, 315'000},
+	[VIDEO_MODE_800x600] = {48, 32, 80, 800, 3, 4, 18, 600,
+	    true, false, 360'000},
+	[VIDEO_MODE_1024x768_40] = {48, 32, 80, 1024, 3, 4, 10, 768,
+	    true, false, 372'000},
+	[VIDEO_MODE_1024x768_30] = {48, 32, 80, 1024, 3, 4, 36, 768,
+	    true, false, 288'000},
+};
+
+/*
  * CVT 1.1, reduced blanking (version 1). Horizontal blanking is 160
  * pixels whatever the width; vertical is 3 lines of front porch, a
  * sync whose length tells the monitor the aspect ratio, and a back
@@ -127,6 +166,8 @@ video_mode(unsigned id)
 const struct video_timing *
 video_mode_timing(unsigned id)
 {
+	if (id < VIDEO_MODE_FIXED_COUNT)
+		return &fixed_timing[id];
 	if (!video_mode_is_monitor(id) ||
 	    slots[id - VIDEO_MODE_MONITOR_0].mode.width == 0)
 		return nullptr;
@@ -216,6 +257,32 @@ video_modes_from_edid(const struct edid_info *info, int pinned)
 			memset(&slots[next - VIDEO_MODE_MONITOR_0], 0,
 			    sizeof(slots[0]));
 	}
+}
+
+enum videomode_reach
+videomode_reach(const struct edid_info *info, const struct edid_mode *listed,
+    unsigned *best_hz)
+{
+	struct video_timing timing;
+	unsigned wanted = info->has_range ? info->min_v_hz :
+	    VIDEOMODE_ASSUMED_MIN_REFRESH;
+
+	*best_hz = 0;
+	if (listed->interlaced)
+		return VIDEOMODE_REACH_INTERLACED;
+	if (listed->width > VIDEO_MAX_WIDTH || (listed->width & 1u) != 0 ||
+	    listed->height > VIDEO_MAX_HEIGHT)
+		return VIDEOMODE_REACH_TOO_BIG;
+	/* A monitor listing 1080p at 30 Hz takes 30, whatever its range. */
+	if (listed->refresh_hz != 0 && listed->refresh_hz < wanted)
+		wanted = listed->refresh_hz;
+	if (!videomode_fit(listed->width, listed->height,
+	    VIDEOMODE_MAX_REFRESH, &timing, best_hz)) {
+		*best_hz = 0;
+		return VIDEOMODE_REACH_TOO_SLOW;
+	}
+	return *best_hz >= wanted ? VIDEOMODE_REACH_YES :
+	    VIDEOMODE_REACH_TOO_SLOW;
 }
 
 unsigned

@@ -675,7 +675,7 @@ read_monitor(void)
 static const char *
 monitor_words(void)
 {
-	static char words[800];
+	static char words[1400];
 	size_t size = sizeof(words);
 
 	if (monitor.version == 0) {
@@ -694,21 +694,56 @@ monitor_words(void)
 		len += snprintf(words + len, size - (size_t)len,
 		    " %ux%u%s@%u", mode->width, mode->height,
 		    mode->interlaced ? "i" : "", mode->refresh_hz);
+		if (len <= 0 || (size_t)len >= size)
+			break;
+		/*
+		 * And of each, in brackets, if we can't show it and why:
+		 * worked out, not tried (videomode_reach). No space
+		 * before the bracket, so SET-UP wraps the two as one word.
+		 */
+		unsigned best;
+		switch (videomode_reach(&monitor, mode, &best)) {
+		case VIDEOMODE_REACH_TOO_BIG:
+			len += snprintf(words + len, size - (size_t)len,
+			    "(no:big)");
+			break;
+		case VIDEOMODE_REACH_INTERLACED:
+			len += snprintf(words + len, size - (size_t)len,
+			    "(no)");
+			break;
+		case VIDEOMODE_REACH_TOO_SLOW:
+			if (best != 0)
+				len += snprintf(words + len,
+				    size - (size_t)len, "(no:%uHz)", best);
+			else
+				len += snprintf(words + len,
+				    size - (size_t)len, "(no:slow)");
+			break;
+		default:
+			break;
+		}
 	}
 	if (monitor.mode_count == 0 && len > 0 && (size_t)len < size)
 		len += snprintf(words + len, size - (size_t)len, " nothing");
 	/* The limits the modes made for it are held to (videomode.h). */
 	if (len > 0 && (size_t)len < size) {
 		if (monitor.has_range)
-			snprintf(words + len, size - (size_t)len,
+			len += snprintf(words + len, size - (size_t)len,
 			    ".  Range: %u-%u Hz, %u-%u kHz.",
 			    monitor.min_v_hz, monitor.max_v_hz,
 			    monitor.min_h_khz, monitor.max_h_khz);
 		else
-			snprintf(words + len, size - (size_t)len,
+			len += snprintf(words + len, size - (size_t)len,
 			    ".  No range given: taken as %u Hz or more.",
 			    VIDEOMODE_ASSUMED_MIN_REFRESH);
 	}
+	if (len > 0 && (size_t)len < size)
+		snprintf(words + len, size - (size_t)len,
+		    "  (no: we can't show it at a rate it takes. big: over "
+		    "%ux%u. NHz: the most a %u.%u MHz pixel clock gives.)",
+		    VIDEO_MAX_WIDTH, VIDEO_MAX_HEIGHT,
+		    VIDEOMODE_MAX_BIT_KHZ / 10'000u,
+		    VIDEOMODE_MAX_BIT_KHZ / 1000u % 10u);
 	return words;
 }
 
