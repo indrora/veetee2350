@@ -34,6 +34,7 @@
 #include "font.h"
 #include "hidkbd.h"
 #include "keys.h"
+#include "machine.h"
 #include "render.h"
 #include "menu.h"
 #include "picker.h"
@@ -426,6 +427,41 @@ line_available(void)
 static uint32_t feed_idle_bytes, feed_busy_bytes, feed_frames;
 static uint32_t feed_passes, feed_idle_passes;
 
+/*
+ * Bring-up builds (-DVEETEE_BOOT_HELLO, env:console-bringup): one line
+ * on the hardware UART, 115200 8N1, before anything else can go wrong
+ * -- video, USB, the card, the settings. It is what says "the chip
+ * runs our code" on a board whose USB or picture isn't proven yet.
+ *
+ * An exception to the rule that debug text never goes down the line
+ * (it goes over the automation HID): on a new board there is nothing
+ * else yet, and the UART is a bench adapter, not a host. Never in an
+ * ordinary build. line_apply(), later in boot, then sets the UART up or
+ * shuts it as the settings say; the wait lets the line drain first
+ * (about 100 characters, 9 ms at this speed).
+ */
+static void
+boot_hello(void)
+{
+#ifdef VEETEE_BOOT_HELLO
+	static const struct serial_format format = {
+		.baud = 115'200,
+		.data_bits = 8,
+		.parity = PARITY_NONE,
+		.stop_bits = 1,
+		.rts_cts = false,
+	};
+	char text[128];
+	int len = snprintf(text, sizeof(text),
+	    "\r\nVeeTee 2350 boot: %s, last reset: %s\r\n", machine.name,
+	    board_reset_reason());
+
+	serial_begin(&format);
+	serial_write((const uint8_t *)text, (size_t)len);
+	busy_wait_ms(30);
+#endif
+}
+
 static void
 feed_line(void)
 {
@@ -752,8 +788,15 @@ take_screenshot(void)
 	char path[32], error[64];
 	uint32_t start = now_ms();
 
-	if (!screenshot_save(&render, settings.screenshot_format, path,
-	    sizeof(path), error, sizeof(error))) {
+	bool saved = screenshot_save(&render, settings.screenshot_format, path,
+	    sizeof(path), error, sizeof(error));
+	/* Debug builds say so over the HID too: the only way to know on a
+	 * board with no picture (video_none.c), and handy in scripts. */
+	if (VEETEE_DEBUG_BUILD)
+		usbio_printf("[shot] %s %s (%lu ms)\r\n",
+		    saved ? "saved" : "failed:", saved ? path : error,
+		    (unsigned long)(now_ms() - start));
+	if (!saved) {
 		if (in_setup) {
 			char text[96];
 			snprintf(text, sizeof(text), "Screenshot failed: %s",
@@ -1372,6 +1415,7 @@ app_init(void)
 	 */
 	unsigned crashes = board_boot_begin();
 	board_stage(STAGE_INIT);
+	boot_hello();	/* bring-up builds only */
 	board_hang_catcher_start();	/* debug builds: board.h */
 	bool fell_back = crashes >= CRASHES_MAX;
 	if (fell_back)
@@ -1420,10 +1464,10 @@ app_init(void)
 	char detail[320];
 	char line[32];
 	settings_line_summary(&settings, line, sizeof(line));
-	int len = snprintf(detail, sizeof(detail), "%s, %s, %ux%u, "
+	int len = snprintf(detail, sizeof(detail), "%s\r\n%s, %s, %ux%u, "
 	    "sixel %u cells\r\nsettings: %s; line: %s; USB keyboard port: "
 	    "%s\r\nlast reset: %s%s\r\n",
-	    mode->name, term.font_source->name, term.screen->cols,
+	    machine.name, mode->name, term.font_source->name, term.screen->cols,
 	    term.screen->rows, term.graphics.tiles, settings_origin, line,
 	    usbhost_describe(), board_reset_reason(),
 	    strcmp(board_reset_reason(), "brown-out") == 0 ?
@@ -1514,6 +1558,9 @@ app_poll(void)
 	static bool boot_marked_ok;
 
 	board_watchdog_feed();
+	/* A heartbeat on the board's light, if it has one: 1 Hz (1024 ms),
+	 * and proof at a glance that the main loop is going round. */
+	board_led((now_ms() & 512u) != 0);
 	board_stage(STAGE_VIDEO);
 	video_poll();
 	update_meter();

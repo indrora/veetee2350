@@ -7,8 +7,8 @@
  * them have run on the board.
  *
  * What this board has that struct machine doesn't describe yet: DVI on
- * GPIO 32-39 (video.c), UART1 on the 40-pin header (serial.c,
- * docs/hat.md), and a HAT's PS/2 port that no firmware drives yet.
+ * GPIO 32-39 (video.c), and a HAT's PS/2 port that no firmware drives
+ * yet.
  *
  * Layering: hal. Only compiled into builds for this board.
  */
@@ -18,6 +18,18 @@
 
 const struct machine machine = {
 	.name = "Waveshare RP2350-PiZero",
+	.led = -1,	/* only a power LED, not on a GPIO */
+	.serial = {
+		/*
+		 * On the 40-pin header, where a HAT finds them: TX pin 8,
+		 * RX pin 10, CTS pin 31, RTS pin 26 (docs/hat.md).
+		 */
+		.uart = 1,
+		.tx = 4,
+		.rx = 5,
+		.cts = 6,
+		.rts = 7,
+	},
 	.usbh = {
 		/* The "PIO-USB" USB-C socket: D+ GPIO 28, D- GPIO 29. */
 		.dp = 28,

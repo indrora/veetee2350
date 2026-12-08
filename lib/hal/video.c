@@ -34,6 +34,11 @@
  */
 #include "video.h"
 
+#include "machine.h"
+
+/* The whole file: only for boards whose picture is libdvi on PIO. */
+#ifdef VEETEE_VIDEO_PIO
+
 #include <stdbool.h>
 
 #include "dvi.h"
@@ -546,3 +551,5 @@ video_flash_safe(void)
 {
 	return core1_in_ram_loop;
 }
+
+#endif /* VEETEE_VIDEO_PIO */

@@ -37,6 +37,7 @@ was learned.
 31. [Writing only in the blanking gap: no more torn frames under a flood](031-blanking-gap.md)
 32. [A boot splash for the capture card](032-boot-splash.md)
 33. [The cheap keyboard that spoke PS/2: crash forensics, a PS/2 port on the USB pins, PIO-USB bounds, ghosts](033-cheap-keyboard.md)
+34. [A second board: the same firmware on the RP2350 Pi Console, with no picture yet](034-second-board.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`

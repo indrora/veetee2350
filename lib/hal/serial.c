@@ -16,11 +16,20 @@
 #include "hardware/sync.h"
 #include "hardware/uart.h"
 
-#define SERIAL_UART	uart1
-#define PIN_TX		4u
-#define PIN_RX		5u
-#define PIN_CTS		6u
-#define PIN_RTS		7u
+#include "machine.h"
+
+/*
+ * Which UART and which pins: the board's to say (machine.h). Read from
+ * the machine at each use; none of these is on a path where a load
+ * matters. PIN_CTS and PIN_RTS only mean something while rts_cts is
+ * true, which serial_begin never allows on a board that has them at -1.
+ */
+#define SERIAL_UART	UART_INSTANCE(machine.serial.uart)
+#define SERIAL_IRQ	UART_IRQ_NUM(SERIAL_UART)
+#define PIN_TX		((unsigned)machine.serial.tx)
+#define PIN_RX		((unsigned)machine.serial.rx)
+#define PIN_CTS		((unsigned)machine.serial.cts)
+#define PIN_RTS		((unsigned)machine.serial.rts)
 
 /*
  * 8 KiB received is 0.7 s at 115200 baud: far longer than the main loop
@@ -103,7 +112,9 @@ serial_begin(const struct serial_format *format)
 	rx_head = rx_tail = 0;
 	tx_head = tx_tail = 0;
 	errors = (struct serial_errors){0};
-	rts_cts = format->rts_cts;
+	/* Flow control only where the board wired it (machine.h). */
+	rts_cts = format->rts_cts && machine.serial.cts >= 0 &&
+	    machine.serial.rts >= 0;
 
 	uart_init(SERIAL_UART, format->baud);
 	uart_set_format(SERIAL_UART, format->data_bits, format->stop_bits,
@@ -125,11 +136,11 @@ serial_begin(const struct serial_format *format)
 		set_rts(false);
 	}
 
-	irq_set_exclusive_handler(UART1_IRQ, serial_irq);
+	irq_set_exclusive_handler(SERIAL_IRQ, serial_irq);
 	/* Receive: FIFO half full, or a quiet spell with bytes waiting. */
 	uart_get_hw(SERIAL_UART)->imsc = UART_UARTIMSC_RXIM_BITS |
 	    UART_UARTIMSC_RTIM_BITS;
-	irq_set_enabled(UART1_IRQ, true);
+	irq_set_enabled(SERIAL_IRQ, true);
 	running = true;
 }
 
@@ -138,10 +149,10 @@ serial_end(void)
 {
 	if (!running)
 		return;
-	irq_set_enabled(UART1_IRQ, false);
-	irq_remove_handler(UART1_IRQ, serial_irq);
+	irq_set_enabled(SERIAL_IRQ, false);
+	irq_remove_handler(SERIAL_IRQ, serial_irq);
 	uart_deinit(SERIAL_UART);
-	static const unsigned pins[] = {PIN_TX, PIN_RX, PIN_CTS, PIN_RTS};
+	const unsigned pins[] = {PIN_TX, PIN_RX, PIN_CTS, PIN_RTS};
 	for (unsigned i = 0; i < sizeof(pins) / sizeof(pins[0]); i++) {
 		if (!rts_cts && (pins[i] == PIN_CTS || pins[i] == PIN_RTS))
 			continue;	/* never ours: leave them alone */

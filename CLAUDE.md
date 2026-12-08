@@ -3,7 +3,14 @@
 - Read `STYLE.md` before writing code. It is the authority on style,
   layering, and embedded rules.
 - Project goals: `GOAL.md`. Design notes and spike reports: `docs/`.
-- Build firmware: `pio run -e pizero`. Host tests: `pio test -e native`.
+- Build firmware: `pio run -e pizero` (Waveshare board) or `pio run -e
+  console` (the RP2350 Pi Console, "hw2"). Host tests: `pio test -e
+  native`. Two boards, one tree: `docs/plan-board-split.md`. Pins and
+  PIO blocks live in `lib/hal/machine_<board>.c`, never in a driver.
+- Hardware, hw2: no picture yet (`lib/hal/video_none.c`) and no USB
+  host. Bring-up build: `pio run -e console-bringup -t upload`; it says
+  one line on UART1 (GPIO 20, 115200) at boot. **Never configure GPIO
+  44 there: low switches the board off.**
 - Hardware: Waveshare RP2350-PiZero (RP2350B). DVI TMDS on GPIO 32–39
   (PIO GPIO base must be 16), see `lib/hal/video.c`. HAT pinout (UART,
   PS/2) and the header map: `docs/hat.md` -- firmware for those follows

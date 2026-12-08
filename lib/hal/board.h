@@ -140,6 +140,12 @@ void	board_flash_probe_reference(void);
 void	board_flash_probe(uint32_t sys_hz, struct board_flash_probe *out);
 #endif
 
+/*
+ * The board's activity light, if it has one (machine.h): on or off.
+ * The first call claims the pin. Core 0, thread code.
+ */
+void	board_led(bool on);
+
 /* Restart the chip (e.g. to apply a new video mode). Does not return. */
 [[noreturn]] void board_reboot(void);
 

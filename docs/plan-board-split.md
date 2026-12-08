@@ -11,7 +11,7 @@ about hw2 below is from its schematic and from reading the toolchain.
 
 ## What differs
 
-Pin map of hw2: `docs/rp2350_pi_console.h`, written by the session that
+Pin map of hw2: `lib/hal/boards/rp2350_pi_console.h`, written by the session that
 designed the board. Checked on 2026-12-03 against a netlist exported
 from the hw2 schematic (`kicad-cli sch export netlist`): all 48 GPIOs
 agree, the unconnected ones included.
@@ -229,7 +229,7 @@ checked on the Waveshare before the next.
 
 | Step | What | Proof |
 |---|---|---|
-| 1a | Commit `docs/rp2350_pi_console.h` as found. Restructure `platformio.ini` (shared base section; `pizero*` envs keep their names and gain the board flag; the `DVI_*` flags become PIO-only). `machine.h` and `machine_pizero.c`. `usbhost.c`, `ps2port.c` and `storage_sd.cpp` read their pins and PIO blocks from it. | USB keyboard and SD mount work |
+| 1a | Commit `docs/rp2350_pi_console.h` as found (since moved to `lib/hal/boards/`). Restructure `platformio.ini` (shared base section; `pizero*` envs keep their names and gain the board flag; the `DVI_*` flags become PIO-only). `machine.h` and `machine_pizero.c`. `usbhost.c`, `ps2port.c` and `storage_sd.cpp` read their pins and PIO blocks from it. | USB keyboard and SD mount work |
 | 1b | `struct line_driver`; `serial.c` instance-based; CDC line wrapped; the `app.c` ternaries go; SET-UP's port list from the machine. | `hostshell.py` and `getty.py` sessions |
 | 1c | `struct video_driver`; `git mv video.c video_pio.c` as its own commit; mode table into the driver; `struct render_planner` with the beam planner as its one member, pointing at the existing functions. `render.c` is not cut. | `pizero-stats` cycles a line, before and after |
 | 1d | `struct machine_memory`; today's `GRAPHICS_BUDGET` and `board_free_heap` go through it. | a Sixel test picture |
@@ -334,3 +334,23 @@ buys (more Sixel pages, scrollback, colour depth).
   host tests pass, the core 1 audit is clean, text grew 104 bytes
   (822824 to 822928). Owed: a USB keyboard and an SD mount on the
   Waveshare board.
+- 2026-12-07: **hw2 runs the firmware** (devlog 034). `env:console`,
+  `-debug` and `-bringup`; `boards/` and `variants/` hold the board and
+  its arduino-pico variant; `machine_console.c`; `video_none.c`.
+  Brought forward from later steps to get there: the UART's pins and
+  the LED are in `struct machine` (plain data; `line_driver` is still
+  step 1b), and `video.c` is wrapped in `VEETEE_VIDEO_PIO` (it is not
+  yet renamed or a driver struct; step 1c).
+
+  Proven on the board: flash (picotool wrote and verified 883 KiB), the
+  boot line on UART1 (GPIO 20), the ACT LED, native USB (CDC line and
+  the automation HID), upload by 1200-baud touch, the terminal answering
+  CPR and DA over the USB line, and the SD card on its SPI1 pins (two
+  screenshots saved, about 440 ms each).
+
+  Not yet tried on hw2: PSRAM (the variant doesn't define
+  `RP2350_PSRAM_CS` yet), UART1 receive, the RS-232 port, the USB host
+  port, PS/2, the power button, anything HDMI. GPIO 44 untouched.
+
+  Still owed on the Waveshare board: everything since step 1a. All six
+  `pizero*` envs build and the host tests pass, nothing more.

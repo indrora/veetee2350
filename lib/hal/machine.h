@@ -38,14 +38,39 @@
 
 #include <stdint.h>
 
+/*
+ * The one difference a struct can't carry is which video driver's file
+ * is compiled at all; each board names it here, and the driver's file
+ * is wrapped in #ifdef VEETEE_VIDEO_... (video.c, video_none.c).
+ */
 #if defined(VEETEE_BOARD_PIZERO)
 /* Waveshare RP2350-PiZero: machine_pizero.c */
+#define VEETEE_VIDEO_PIO	1	/* libdvi on PIO: video.c */
+#elif defined(VEETEE_BOARD_CONSOLE)
+/* RP2350 Pi Console rev A, "hw2": machine_console.c */
+#define VEETEE_VIDEO_NONE	1	/* no picture yet: video_none.c */
 #else
 #error "no board chosen: build with one -DVEETEE_BOARD_... (platformio.ini)"
 #endif
 
 struct machine {
 	const char	*name;		/* for people: the boot banner */
+
+	/* A light the firmware may blink, active high; -1: none. */
+	int8_t		 led;
+
+	/*
+	 * The hardware UART that SET-UP's "Port: UART" means (serial.c).
+	 * One for now; a board with two gets a list when line ports
+	 * become drivers (docs/plan-board-split.md, step 1b).
+	 */
+	struct {
+		uint8_t	 uart;		/* instance number: 0 or 1 */
+		uint8_t	 tx;
+		uint8_t	 rx;
+		int8_t	 cts;		/* -1: flow control isn't wired, */
+		int8_t	 rts;		/* and asking for it does nothing */
+	} serial;
 
 	/*
 	 * The USB host port, run by Pico-PIO-USB (usbhost.c). Also where

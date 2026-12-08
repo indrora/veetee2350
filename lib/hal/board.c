@@ -11,7 +11,9 @@
 #include "hardware/sync.h"
 #include "hardware/watchdog.h"
 #include "hardware/exception.h"
+#include "hardware/gpio.h"
 #include "build.h"
+#include "machine.h"
 #include "pico.h"
 
 /*
@@ -373,4 +375,19 @@ board_reset_reason(void)
 	    POWMAN_CHIP_RESET_HAD_SWCORE_PD_BITS))
 		return "software";
 	return "unknown";
+}
+
+void
+board_led(bool on)
+{
+	static bool claimed;
+
+	if (machine.led < 0)
+		return;
+	if (!claimed) {
+		gpio_init((unsigned)machine.led);
+		gpio_set_dir((unsigned)machine.led, GPIO_OUT);
+		claimed = true;
+	}
+	gpio_put((unsigned)machine.led, on);
 }

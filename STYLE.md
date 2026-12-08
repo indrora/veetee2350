@@ -19,7 +19,9 @@ parallel one.
   (`storage`). Each implements a C header in `lib/hal/` and holds no
   policy. Everything else is `.c`/`.h`.
 - Firmware environment: PlatformIO, `maxgerhardt/platform-raspberrypi`,
-  arduino-pico core, board `waveshare_rp2350_pizero`.
+  arduino-pico core. Two boards: `waveshare_rp2350_pizero` (`env:pizero`)
+  and this project's own `rp2350_pi_console` (`env:console`; `boards/`,
+  `variants/`). See §4, "Boards".
 - Host environment: `pio test -e native` builds hardware-independent
   modules (`term/`, `render/` maths, `input/`) for the Mac and runs Unity
   tests there.
@@ -99,6 +101,23 @@ Dependencies only point **downward**: `src` → `term`/`render`/`input` →
 `font` → `hal`. Pure modules (`term`, `render`, `input`, `font`) never
 include a `hardware/*` or `pico/*` header, so they always compile on the
 host. Anything that touches silicon lives in `lib/hal/`.
+
+### Boards
+
+What differs between boards has exactly one home each
+(`lib/hal/machine.h`, `docs/plan-board-split.md`):
+
+- **A number** (a GPIO, a PIO block, a UART instance): a field of
+  `struct machine`, set in `lib/hal/machine_<board>.c`. No driver holds
+  a pin number of its own.
+- **Something a board lacks**: that field is `-1` or `nullptr` and the
+  driver tests it. Not an `#ifdef`.
+- **A different driver**: its own file, wrapped whole in the
+  `VEETEE_VIDEO_...`-style macro `machine.h` defines for the board.
+
+`#ifdef VEETEE_BOARD_...` appears in `machine.h` and around each
+`machine_<board>.c`, and nowhere else. Public symbols of this module
+start `machine_`; the one object is `machine`.
 
 ## 5. Comments and documentation
 
