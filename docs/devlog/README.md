@@ -43,6 +43,7 @@ was learned.
 37. [Asking the monitor what it is: an EDID parser, DDC, and a ROM that lists 256x160](037-edid.md)
 38. [Try a mode, keep it or get the old one back; and why every save on hw2 took eight seconds](038-mode-trial.md)
 39. [Both of hw2's UARTs, and what the monitor lists](039-ports-and-monitor.md)
+40. [Previews in SET-UP, and a light that means something](040-previews-and-the-light.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`

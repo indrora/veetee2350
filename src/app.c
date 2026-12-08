@@ -841,6 +841,179 @@ end_splash(void)
 	render.live = true;
 }
 
+/*
+ * --- SET-UP's previews ---------------------------------------------------
+ *
+ * The colour scheme: SET-UP draws a sample under the Display page's
+ * settings (setup_set_preview) from colours resolved here, since a card
+ * scheme is a file to read.
+ *
+ * The font: SET-UP itself is redrawn in the font being chosen. The
+ * renderer draws one grid in one font, so there is no corner of the
+ * screen that could show another; and the whole menu in the candidate
+ * is the better sample anyway. preview_font is that font, loaded beside
+ * the terminal's own (which the terminal keeps: nothing is applied
+ * until SET-UP is left). It costs the font's size in heap a second
+ * time, and a card font its 64 KiB slot (card.h: two slots, and ours
+ * is never the terminal's). If that can't be had, or the font is too
+ * big to draw SET-UP's 64x22 in, SET-UP stays in the font it has and
+ * says so.
+ *
+ * Both follow setup.work after every key (setup_previews), and
+ * remember what they last showed so a key that changed neither costs
+ * nothing: a card read is tens of milliseconds.
+ */
+#define SETUP_MIN_COLS	64
+#define SETUP_MIN_ROWS	22
+
+static struct font preview_font;
+static bool preview_font_loaded;
+static char previewed_font[SETTINGS_FONT_MAX];
+static char previewed_scheme_file[SETTINGS_SCHEME_MAX];
+static uint8_t previewed_scheme;
+static bool scheme_previewed;
+
+/* Give SET-UP a grid of `face`-sized cells; false if it'd be too small. */
+static bool
+setup_grid_in(const struct font *face)
+{
+	unsigned cols = video_width() / face->width;
+	unsigned rows = video_height() / face->height;
+	struct cell blank = grid_make_cell(font_glyph_for(face, ' '), 0xffff,
+	    0, 0);
+
+	if (cols > SETUP_COLS)
+		cols = SETUP_COLS;
+	if (rows > SETUP_ROWS)
+		rows = SETUP_ROWS;
+	if (cols < SETUP_MIN_COLS || rows < SETUP_MIN_ROWS ||
+	    !grid_init_in(&setup_grid, cols, rows, setup_cells, blank))
+		return false;
+	setup_grid.cursor_visible = false;
+	setup_grid.border2 = grid_dup565(grid_rgb565(16, 40, 120));
+	return true;
+}
+
+static void
+preview_scheme(void)
+{
+	const struct settings *work = &setup.work;
+	struct setup_colours colours;
+	struct base16_terminal loaded;
+	char error[64];
+
+	if (scheme_previewed && previewed_scheme == work->scheme &&
+	    strcmp(previewed_scheme_file, work->scheme_file) == 0)
+		return;
+	scheme_previewed = true;
+	previewed_scheme = work->scheme;
+	snprintf(previewed_scheme_file, sizeof(previewed_scheme_file), "%s",
+	    work->scheme_file);
+
+	if (work->scheme_file[0] == '\0') {
+		/* A built-in scheme is two colours over xterm's sixteen. */
+		settings_scheme_rgb(work->scheme, colours.fg, colours.bg);
+		memcpy(colours.ansi, term.ansi_default, sizeof(colours.ansi));
+	} else if (card_scheme(work->scheme_file, &loaded, error,
+	    sizeof(error))) {
+		memcpy(colours.ansi, loaded.ansi, sizeof(colours.ansi));
+		memcpy(colours.fg, loaded.fg, 3);
+		memcpy(colours.bg, loaded.bg, 3);
+	} else {
+		setup_set_preview(&setup, nullptr);
+		setup_message(&setup, error);
+		return;
+	}
+	setup_set_preview(&setup, &colours);
+}
+
+static void
+preview_font_face(void)
+{
+	const struct settings *work = &setup.work;
+	size_t prefix = strlen(SETTINGS_CARD_PREFIX);
+	const struct font_builtin *source = font_builtin_find(work->font);
+	const struct font *face = &term.font;
+	const char *trouble = nullptr;
+	char error[64] = "";
+
+	if (strcmp(previewed_font, work->font) == 0)
+		return;
+	snprintf(previewed_font, sizeof(previewed_font), "%s", work->font);
+
+	/*
+	 * Nothing may be drawing in the old preview font while it is
+	 * freed, or while card_font reuses the slot its file was in.
+	 */
+	render_pause(&render);
+	if (preview_font_loaded) {
+		font_free(&preview_font);
+		preview_font_loaded = false;
+	}
+	if (source == nullptr &&
+	    strncmp(work->font, SETTINGS_CARD_PREFIX, prefix) == 0)
+		source = card_font(work->font + prefix, term.font_source,
+		    error, sizeof(error));
+	if (source == nullptr) {
+		trouble = error[0] != '\0' ? error : "No such font.";
+	} else if (source != term.font_source) {
+		if (font_load_psf2(&preview_font, source->data, source->len) !=
+		    FONT_OK) {
+			trouble = "No memory to preview this font.";
+		} else {
+			preview_font_loaded = true;
+			face = &preview_font;
+		}
+	}
+	if (!setup_grid_in(face)) {
+		/* Too big for SET-UP's 64x22: back to the terminal's. */
+		if (preview_font_loaded) {
+			font_free(&preview_font);
+			preview_font_loaded = false;
+		}
+		trouble = "Too big to show SET-UP in: not previewed.";
+		face = &term.font;
+		if (!setup_grid_in(face)) {
+			/* The terminal's own font is too big as well. SET-UP
+			 * opened in it all the same (enter_setup), in a grid
+			 * no bigger than the terminal's: do as it did. */
+			struct grid *screen = term.screen;
+
+			(void)grid_init_in(&setup_grid,
+			    screen->cols < SETUP_COLS ? screen->cols : SETUP_COLS,
+			    screen->rows < SETUP_ROWS ? screen->rows : SETUP_ROWS,
+			    setup_cells, grid_make_cell(term.space_glyph,
+			    0xffff, 0, 0));
+			setup_grid.cursor_visible = false;
+			setup_grid.border2 = grid_dup565(grid_rgb565(16, 40,
+			    120));
+		}
+	}
+	setup_rehome(&setup, &setup_grid, face);
+	render_init(&render, face, &setup_grid);
+	if (trouble != nullptr)
+		setup_message(&setup, trouble);
+}
+
+/* After anything that may have changed setup.work: show what it names. */
+static void
+setup_previews(void)
+{
+	preview_font_face();
+	preview_scheme();
+}
+
+/* SET-UP is closing and the renderer is off its grid: drop the previews. */
+static void
+end_previews(void)
+{
+	if (preview_font_loaded) {
+		font_free(&preview_font);
+		preview_font_loaded = false;
+	}
+	scheme_previewed = false;
+}
+
 static void
 enter_setup(void)
 {
@@ -879,6 +1052,10 @@ enter_setup(void)
 	struct setup_catalogue catalogue;
 	(void)card_scan(&catalogue, scan_progress, nullptr);
 	setup_catalogue(&setup, &catalogue);
+	/* The font in use needs no preview; the scheme's sample does. */
+	snprintf(previewed_font, sizeof(previewed_font), "%s", settings.font);
+	scheme_previewed = false;
+	setup_previews();
 }
 
 /*
@@ -897,6 +1074,7 @@ leave_setup(bool apply)
 	 */
 	render_pause(&render);
 	render_init(&render, &term.font, term.screen);
+	end_previews();
 	if (apply) {
 		settings = setup.work;
 		settings_seal(&settings);
@@ -1000,6 +1178,10 @@ static void
 setup_handle(const struct key_event *key)
 {
 	setup_act(setup_key(&setup, key));
+	/* Still open: its font and colour scheme may have just changed
+	 * (a key, Recall, Defaults), and the previews follow them. */
+	if (in_setup)
+		setup_previews();
 }
 
 /* --- keyboard path ---------------------------------------------------- */
@@ -1821,6 +2003,7 @@ app_init(void)
 	 */
 	splash_layout(&splash, mode->width, mode->height);
 	splash_up = true;
+	board_led(true);	/* lit through boot: app_poll takes it over */
 	video_init(running_resolution, splash_scanline, &splash);
 	splash_until = now_ms() + SPLASH_MS;
 	/* ~25 ms, behind the splash; the picture is already up. */
@@ -1955,9 +2138,14 @@ app_poll(void)
 	static bool boot_marked_ok;
 
 	board_watchdog_feed();
-	/* A heartbeat on the board's light, if it has one: 1 Hz (1024 ms),
-	 * and proof at a glance that the main loop is going round. */
-	board_led((now_ms() & 512u) != 0);
+	/*
+	 * The board's light, if it has one: on through boot (app_init lit
+	 * it; the splash is boot's end), then an activity light for the
+	 * card (storage_sd.cpp). It was a 1 Hz heartbeat while the boards
+	 * were being brought up.
+	 */
+	if (!splash_up)
+		board_led_poll();
 	board_stage(STAGE_VIDEO);
 	video_poll();
 	update_meter();

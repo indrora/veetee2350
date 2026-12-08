@@ -122,6 +122,17 @@ struct setup_catalogue {
 	const char	(*schemes)[SETTINGS_SCHEME_MAX];
 };
 
+/*
+ * A colour scheme as the Display page previews it: the terminal's
+ * default foreground and background and its 16 ANSI colours, 8-bit RGB.
+ * (base16.h has the same shape; this layer doesn't know that module.)
+ */
+struct setup_colours {
+	uint8_t		ansi[16][3];
+	uint8_t		fg[3];
+	uint8_t		bg[3];
+};
+
 struct setup {
 	struct settings	 work;		/* the settings being edited */
 	/* As SET-UP opened, or as last saved: "changed" is against this. */
@@ -137,6 +148,8 @@ struct setup {
 	/* How each Port choice reads; nullptr: not offered (setup_set_ports). */
 	const char	*ports[LINE_PORT_COUNT];
 	const char	*monitor;	/* setup_set_monitor; may be nullptr */
+	struct setup_colours preview;	/* setup_set_preview */
+	bool		 preview_shown;
 	bool		 editing;	/* typing into the answerback field */
 	unsigned	 scroll;	/* first item shown (short screens) */
 	/* The Hotkeys page: a list of tools, Enter to press a new key. */
@@ -185,6 +198,26 @@ void	setup_set_ports(struct setup *setup, const char *uart,
  * The string must outlive SET-UP.
  */
 void	setup_set_monitor(struct setup *setup, const char *text);
+
+/*
+ * The colours of the scheme `work` names now, for the sample the
+ * Display page draws under its settings: a few lines as a terminal in
+ * that scheme would show them, and the 16 ANSI colours. The caller
+ * resolves the scheme (a card scheme is a file to read) and calls this
+ * again whenever work's scheme changes; nullptr: no sample (the scheme
+ * couldn't be read). Copied.
+ */
+void	setup_set_preview(struct setup *setup,
+	    const struct setup_colours *colours);
+
+/*
+ * SET-UP has been moved to another font, another grid, or both (the
+ * app's font preview: SET-UP itself is drawn in the font being
+ * chosen). Glyphs are looked up afresh and everything is redrawn. The
+ * grid must be at least as big as setup_begin asks.
+ */
+void	setup_rehome(struct setup *setup, struct grid *grid,
+	    const struct font *font);
 
 /*
  * Handle one key; redraws as needed. F4 saves and leaves; F3 and Esc

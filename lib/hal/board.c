@@ -9,6 +9,7 @@
 #include "hardware/structs/qmi.h"
 #include "hardware/structs/timer.h"
 #include "hardware/sync.h"
+#include "hardware/timer.h"
 #include "hardware/watchdog.h"
 #include "hardware/exception.h"
 #include "hardware/gpio.h"
@@ -405,6 +406,11 @@ board_reset_reason(void)
 	return "unknown";
 }
 
+/* The activity light (board.h): lit now, and when it may go out. */
+#define LED_LINGER_US	60'000u		/* long enough to see one read */
+static bool led_lit;
+static uint32_t led_off_at;
+
 void
 board_led(bool on)
 {
@@ -418,4 +424,21 @@ board_led(bool on)
 		claimed = true;
 	}
 	gpio_put((unsigned)machine.led, on);
+	led_lit = on;
+}
+
+void
+board_activity(void)
+{
+	led_off_at = time_us_32() + LED_LINGER_US;
+	if (!led_lit)
+		board_led(true);
+}
+
+void
+board_led_poll(void)
+{
+	/* Signed difference: time_us_32 wraps every 71 minutes. */
+	if (led_lit && (int32_t)(time_us_32() - led_off_at) >= 0)
+		board_led(false);
 }

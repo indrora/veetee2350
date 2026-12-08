@@ -145,6 +145,18 @@ void	board_flash_probe(uint32_t sys_hz, struct board_flash_probe *out);
  * The first call claims the pin. Core 0, thread code.
  */
 void	board_led(bool on);
+/*
+ * The light as an activity light: board_activity() switches it on at
+ * once and keeps it on for a moment after the last call, so a burst of
+ * card reads is one glow and a single short one can still be seen;
+ * board_led_poll(), from the main loop, switches it off when that
+ * moment has passed. "At once" because the things that call it (a card
+ * read or write) hold the main loop while they run. Core 0, thread
+ * code. A light put on with board_led(true) is also put out by the
+ * next board_led_poll(): don't poll while it should stay lit (boot).
+ */
+void	board_activity(void);
+void	board_led_poll(void);
 
 /* Restart the chip (e.g. to apply a new video mode). Does not return. */
 [[noreturn]] void board_reboot(void);

@@ -403,6 +403,79 @@ test_monitor_words(void)
 	TEST_ASSERT_FALSE(on_screen("It lists"));
 }
 
+/*
+ * The colour scheme's sample: on the Display page only, in the scheme's
+ * own colours, above the monitor's words; gone when the scheme can't
+ * be shown.
+ */
+static void
+test_scheme_preview(void)
+{
+	struct setup_colours colours;
+	unsigned sample = 0, swatches = 0;
+
+	memset(&colours, 0, sizeof(colours));
+	colours.fg[0] = 0xff;			/* red on blue */
+	colours.bg[2] = 0xff;
+	colours.ansi[2][1] = 0xff;		/* green */
+	colours.ansi[15][0] = colours.ansi[15][1] = colours.ansi[15][2] = 0xff;
+	setup_set_monitor(&setup, "Monitor: ACME 24.");
+	setup_set_preview(&setup, &colours);
+	TEST_ASSERT_FALSE(on_screen("you@veetee"));	/* the directory */
+	press(KEY_ENTER, 0);				/* Display */
+	TEST_ASSERT_TRUE(on_screen("you@veetee:~/src$ make"));
+	TEST_ASSERT_TRUE(on_screen(" 0  1  2  3"));
+	TEST_ASSERT_TRUE(on_screen("14 15"));
+	for (unsigned row = 0; row < grid.rows; row++) {
+		if (strstr(row_text(row), "you@veetee") != nullptr)
+			sample = row;
+		if (strstr(row_text(row), "14 15") != nullptr)
+			swatches = row;
+		if (strstr(row_text(row), "Monitor: ACME") != nullptr)
+			TEST_ASSERT_GREATER_THAN(swatches, row);
+	}
+	TEST_ASSERT_GREATER_THAN(0, sample);
+	/* "you@veetee" starts a column in: ANSI green on the scheme's bg. */
+	const struct cell *cells = grid_row(&grid, sample);
+	unsigned col = (unsigned)(strstr(row_text(sample), "you@") -
+	    row_text(sample));
+	TEST_ASSERT_EQUAL_HEX16(grid_rgb565(0, 0xff, 0), cells[col].fg);
+	TEST_ASSERT_EQUAL_HEX16(grid_rgb565(0, 0, 0xff), cells[col].bg);
+	TEST_ASSERT_EQUAL_HEX16(grid_rgb565(0xff, 0, 0), cells[col + 10].fg);
+	/* Swatch 15 is white, so its number is black on it. */
+	cells = grid_row(&grid, swatches);
+	col = (unsigned)(strstr(row_text(swatches), "15") - row_text(swatches));
+	TEST_ASSERT_EQUAL_HEX16(0xffff, cells[col].bg);
+	TEST_ASSERT_EQUAL_HEX16(0x0000, cells[col].fg);
+
+	setup_set_preview(&setup, nullptr);
+	TEST_ASSERT_FALSE(on_screen("you@veetee"));
+	TEST_ASSERT_TRUE(on_screen("Monitor: ACME"));
+}
+
+/*
+ * Re-homed on a smaller grid in the same font (the app's font preview
+ * does both at once), SET-UP draws itself whole there.
+ */
+static void
+test_rehome(void)
+{
+	struct grid small;
+
+	TEST_ASSERT_TRUE(grid_init(&small, 64, 22, grid_make_cell(0, 0, 0, 0)));
+	press(KEY_ENTER, 0);
+	setup_rehome(&setup, &small, &font);
+	TEST_ASSERT_EQUAL_PTR(&small, setup.grid);
+	struct grid saved = grid;
+	grid = small;			/* row_text reads `grid` */
+	TEST_ASSERT_TRUE(on_screen("SET-UP: Display"));
+	TEST_ASSERT_TRUE(on_screen("Resolution"));
+	TEST_ASSERT_TRUE(on_screen("S save"));
+	grid = saved;
+	setup_rehome(&setup, &grid, &font);
+	grid_free(&small);
+}
+
 /* --- applying options to the terminal -------------------------------- */
 
 static char reply[64];
@@ -911,6 +984,8 @@ main(void)
 	RUN_TEST(test_trial_modes);
 	RUN_TEST(test_board_ports);
 	RUN_TEST(test_monitor_words);
+	RUN_TEST(test_scheme_preview);
+	RUN_TEST(test_rehome);
 	RUN_TEST(test_term_configure);
 	RUN_TEST(test_base16);
 	RUN_TEST(test_card_lists);

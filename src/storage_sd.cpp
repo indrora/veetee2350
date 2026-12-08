@@ -21,6 +21,12 @@
 extern "C" {
 #include "machine.h"
 #include "storage.h"
+/*
+ * board.h, the one line of it wanted here (the header itself is C23):
+ * the card's activity light. Every call below that touches the card
+ * says so first, and the light is on while it runs.
+ */
+void board_activity(void);
 }
 
 /*
@@ -51,6 +57,7 @@ storage_mount(void)
 {
 	if (mounted)
 		return true;
+	board_activity();
 	if (!spi_pins_set) {
 		/*
 		 * SPI1 on the card slot's pins, which are the board's to
@@ -106,6 +113,7 @@ storage_error(void)
 extern "C" int
 storage_open(const char *path, enum storage_mode mode)
 {
+	board_activity();
 	static const oflag_t flags[] = {
 		[STORAGE_READ] = O_RDONLY,
 		[STORAGE_CREATE] = O_WRONLY | O_CREAT | O_TRUNC,
@@ -136,6 +144,7 @@ storage_open(const char *path, enum storage_mode mode)
 extern "C" long
 storage_read(int handle, void *buf, size_t len)
 {
+	board_activity();
 	FsFile *file = file_for(handle);
 
 	if (file == nullptr)
@@ -149,6 +158,7 @@ storage_read(int handle, void *buf, size_t len)
 extern "C" long
 storage_write(int handle, const void *buf, size_t len)
 {
+	board_activity();
 	FsFile *file = file_for(handle);
 
 	if (file == nullptr)
@@ -172,6 +182,7 @@ storage_size(int handle)
 extern "C" bool
 storage_close(int handle)
 {
+	board_activity();
 	FsFile *file = file_for(handle);
 
 	if (file == nullptr)
@@ -182,12 +193,14 @@ storage_close(int handle)
 extern "C" bool
 storage_exists(const char *path)
 {
+	board_activity();
 	return mounted && volume.exists(path);
 }
 
 extern "C" bool
 storage_mkdir(const char *path)
 {
+	board_activity();
 	if (!mounted)
 		return false;
 	return volume.exists(path) || volume.mkdir(path);
@@ -197,6 +210,7 @@ extern "C" bool
 storage_list(const char *dir, size_t peek, storage_entry_fn entry,
     void *ctx)
 {
+	board_activity();
 	uint8_t head[STORAGE_PEEK_MAX];
 	char name[STORAGE_NAME_MAX + 1];
 	FsFile folder, item;

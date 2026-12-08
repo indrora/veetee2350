@@ -628,6 +628,69 @@ draw_wrapped(struct setup *setup, const char *text, unsigned first,
 	}
 }
 
+/*
+ * The colour scheme's sample: PREVIEW_ROWS rows from `row`, a column
+ * in from the label so its background shows as a block. A shell prompt,
+ * a compiler's complaints and a listing, in the colours a terminal
+ * gives them (ANSI 2 green, 4 blue, 1 red, 3 yellow, 6 cyan), then all
+ * sixteen as swatches with their numbers.
+ */
+#define PREVIEW_ROWS	4
+#define PREVIEW_WIDTH	58
+
+static uint16_t
+rgb565(const uint8_t rgb[3])
+{
+	return grid_rgb565(rgb[0], rgb[1], rgb[2]);
+}
+
+static void
+draw_preview(struct setup *setup, unsigned row)
+{
+	const struct setup_colours *c = &setup->preview;
+	uint16_t fg = rgb565(c->fg), bg = rgb565(c->bg);
+	unsigned left = LABEL_COL, width = PREVIEW_WIDTH;
+	static const struct {
+		uint8_t		row, col;
+		int8_t		ansi;		/* -1: the default foreground */
+		const char	*text;
+	} words[] = {
+		{0, 1, 2, "you@veetee"}, {0, 11, -1, ":"}, {0, 12, 4, "~/src"},
+		{0, 17, -1, "$ make"},
+		{1, 1, -1, "term.c:42:"}, {1, 12, 1, "error:"},
+		{1, 19, -1, "no such thing;"}, {1, 34, 3, "warning:"},
+		{1, 43, -1, "nor this"},
+		{2, 1, 4, "docs/"}, {2, 8, 2, "build.sh"}, {2, 18, 6, "link ->"},
+		{2, 26, -1, "notes.txt"}, {2, 37, 5, "image.png"},
+		{2, 48, 8, "# dim"},
+	};
+
+	if (left + width > (unsigned)setup->grid->cols - 1)
+		width = (unsigned)setup->grid->cols - 1 - left;
+	for (unsigned i = 0; i < PREVIEW_ROWS; i++)
+		grid_clear_span(setup->grid, row + i, left, left + width,
+		    grid_make_cell(font_glyph_for(setup->font, ' '), fg, bg,
+		    0));
+	for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+		if (words[i].col + strlen(words[i].text) > width)
+			continue;	/* a narrow screen: whole words only */
+		put(setup, row + words[i].row, left + words[i].col,
+		    words[i].text, words[i].ansi < 0 ? fg :
+		    rgb565(c->ansi[words[i].ansi]), bg);
+	}
+	/* The sixteen: three cells each, its number in black or white,
+	 * whichever is further from it. */
+	for (unsigned i = 0; i < 16 && 1 + 3 * (i + 1) <= width; i++) {
+		const uint8_t *rgb = c->ansi[i];
+		bool dark = rgb[0] * 3u + rgb[1] * 6u + rgb[2] < 1280u;
+		char number[4];
+
+		snprintf(number, sizeof(number), "%2u ", i);
+		put(setup, row + 3, left + 1 + 3 * i, number,
+		    dark ? 0xffff : 0x0000, rgb565(rgb));
+	}
+}
+
 void
 setup_draw(struct setup *setup)
 {
@@ -685,10 +748,19 @@ setup_draw(struct setup *setup)
 		 * fits with a blank row to spare; a scrolled page has no
 		 * "under".
 		 */
+		unsigned free_row = top + page->count + 1;
+
+		/* First the colour scheme's sample, if there's room for
+		 * all of it; the monitor's words take what is left. */
+		if (setup->page == PAGE_DISPLAY && setup->preview_shown &&
+		    page->count + 1 + PREVIEW_ROWS <= rows) {
+			draw_preview(setup, free_row);
+			free_row += PREVIEW_ROWS + 1;
+		}
 		if (setup->page == PAGE_DISPLAY && setup->monitor != nullptr &&
-		    page->count + 1 < rows)
-			draw_wrapped(setup, setup->monitor,
-			    top + page->count + 1, top + rows);
+		    free_row < top + rows)
+			draw_wrapped(setup, setup->monitor, free_row,
+			    top + rows);
 	}
 
 	unsigned help_row = grid->rows - 2;
@@ -750,6 +822,23 @@ setup_set_ports(struct setup *setup, const char *uart, const char *uart2)
 {
 	setup->ports[LINE_UART] = uart;
 	setup->ports[LINE_UART2] = uart2;
+	setup_draw(setup);
+}
+
+void
+setup_set_preview(struct setup *setup, const struct setup_colours *colours)
+{
+	setup->preview_shown = colours != nullptr;
+	if (colours != nullptr)
+		setup->preview = *colours;
+	setup_draw(setup);
+}
+
+void
+setup_rehome(struct setup *setup, struct grid *grid, const struct font *font)
+{
+	setup->grid = grid;
+	setup->font = font;
 	setup_draw(setup);
 }
 
