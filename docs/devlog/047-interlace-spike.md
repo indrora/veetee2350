@@ -64,14 +64,26 @@ line more back porch there, an odd total). There was nothing to fix
 in the driver, and the experiment is not kept.
 
 A capture is not proof either way (devlog 043). What a real monitor
-does with it is the result that counts, and that is not in yet.
+does with it is the result that counts.
+
+## On a real monitor
+
+It looks fine. Accepted, both fields shown, text sharp. The one thing
+to see is a very slight shimmer on the first scanline. That is most
+likely interlace itself and neither the display nor us: row 0 is in
+field 1 only, with nothing above it, so the top edge of the picture is
+drawn thirty times a second and not sixty. Every interlaced picture
+has it, at the top and at the bottom.
+
+So the spike's answer is yes: 1024x768 at a rate monitors take, with
+no overclock, from a sink that weaves. Still a debug build's mode
+until more than one monitor has seen it.
 
 ## Not known
 
-- A real monitor: accepted or "out of range"; woven (sharp, still
-  text) or bobbed (shimmer).
-- What field 2 looks like on a sink that shows it. The capture box
-  never does, so nothing here has seen an odd row of this mode.
+- Any monitor but that one. A sink that bobs or drops a field (the
+  capture box) makes small text unreadable, and nothing tells us
+  beforehand which kind a monitor is: the trial is the only test.
 - The Waveshare board's PIO driver can't send fields and isn't
   offered the mode.
 
