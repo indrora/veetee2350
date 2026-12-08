@@ -30,6 +30,7 @@
  *   1280x800 @32    372 MHz  14400    ~8700   ~7300
  *   1024x576 @60    432 MHz  11840    ~6950   ~5850   overclocked
  *   1024x768 @50    468 MHz  11840    ~6950   ~5850   overclocked
+ *   1024x768i @60   372 MHz  11840    ~6950   ~5850   interlaced
  * (From 800x600 down the costs are scaled from the per-pixel figures,
  * not measured; and the encode column is the PIO driver's. HSTX encodes
  * in hardware.)
@@ -87,6 +88,9 @@ enum video_mode_id {
 	 * first, never just set. */
 	VIDEO_MODE_1024x576_60,
 	VIDEO_MODE_1024x768_50,
+	/* Interlaced: two fields a frame (videomode.h). A spike, devlog
+	 * 047: HSTX driver and debug builds only. */
+	VIDEO_MODE_1024x768I_60,
 	VIDEO_MODE_FIXED_COUNT,
 	/*
 	 * Monitor slots (lib/videomode): ids, with no table entry here.
@@ -133,6 +137,8 @@ static const struct video_mode video_modes_fixed[VIDEO_MODE_FIXED_COUNT] = {
 	    576, 60},
 	[VIDEO_MODE_1024x768_50] = {"1024x768 @ 50 Hz (overclock)", 1024,
 	    768, 50},
+	[VIDEO_MODE_1024x768I_60] = {"1024x768i @ 60 Hz (interlaced)", 1024,
+	    768, 60},
 };
 
 /* The order SET-UP lists them in (the enum's is storage order). */
@@ -149,6 +155,7 @@ static const uint8_t video_mode_order[VIDEO_MODE_FIXED_COUNT] = {
 	VIDEO_MODE_1024x768_50,
 	VIDEO_MODE_1024x768_40,
 	VIDEO_MODE_1024x768_30,
+	VIDEO_MODE_1024x768I_60,
 	VIDEO_MODE_1280x720,
 	VIDEO_MODE_1280x720_24,
 	VIDEO_MODE_1280x800,

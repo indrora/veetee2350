@@ -216,6 +216,31 @@ static uint32_t render_frame_max;
  */
 static uint32_t blank_line[BLANK_WORDS];
 static uint32_t vsync_line[BLANK_WORDS];
+/*
+ * Interlace (videomode.h, struct video_timing). The frame is two
+ * fields; the second one's vertical sync starts and ends half way
+ * along a line, and that is all a sink has to tell them apart. So two
+ * more blank lines, with one more (command, symbols) pair each: the
+ * line up to its middle in one sync state, the rest in the other.
+ *
+ *   field 1   v_blank lines of blanking (as a progressive frame's)
+ *             active_height / 2 picture lines: rows 0, 2, 4...
+ *   field 2   v_front blank lines
+ *             half_in_line     sync begins at mid-line
+ *             v_sync - 1 lines of sync
+ *             half_out_line    sync ends at mid-line
+ *             v_back blank lines
+ *             active_height / 2 picture lines: rows 1, 3, 5...
+ *
+ * which is v_blank + 1 lines of blanking in field 2, and an odd number
+ * of lines in the frame. field2_start is the frame line where field 2
+ * begins; in a progressive mode it is v_total, never reached.
+ */
+#define HALF_WORDS	8u
+static uint32_t half_in_line[HALF_WORDS];
+static uint32_t half_out_line[HALF_WORDS];
+static bool interlaced;
+static unsigned field2_start;
 static uint32_t line_buf[SCAN_CHANNELS][HEADER_WORDS + VIDEO_MAX_WIDTH / 2];
 
 /* Core 1's IRQ only, after video_init: the frame's shape, where in it
@@ -311,7 +336,22 @@ static bool __not_in_flash_func(produce_lines)(bool sliced)
 		}
 #endif
 
-		scanline_fn(ring[slot], produce_line, scanline_ctx);
+		/*
+		 * produce_line counts picture lines in the order they go
+		 * out. Interlaced, that is not the order they are on the
+		 * screen: the first half are the even rows, the second
+		 * half the odd ones. Everything else here, and all of
+		 * take_line, deals in the sending order and need not know.
+		 */
+		unsigned row = produce_line;
+
+		if (interlaced) {
+			unsigned half = active_height / 2;
+
+			row = produce_line < half ? 2 * produce_line :
+			    2 * (produce_line - half) + 1;
+		}
+		scanline_fn(ring[slot], row, scanline_ctx);
 		ring_line[slot] = (uint16_t)produce_line;
 		uint32_t spent = m33_hw->dwt_cyccnt - start;
 
@@ -473,17 +513,33 @@ program_line(unsigned slot)
 {
 	dma_channel_hw_t *channel = &dma_hw->ch[scan_channel[slot]];
 	unsigned line = next_line;
+	/* Where we are in the field, how much of it is blanking, and the
+	 * number (in sending order) of its first picture line. */
+	bool second = line >= field2_start;
+	unsigned in_field = second ? line - field2_start : line;
+	unsigned blanking = second ? v_blank + 1 : v_blank;
+	unsigned first = second ? active_height / 2 : 0;
 
-	if (line < v_blank) {
-		bool in_sync = line >= v_front && line < v_front + v_sync;
+	if (in_field < blanking) {
+		const uint32_t *words = blank_line;
+		unsigned count = BLANK_WORDS;
 
-		channel->read_addr = (uintptr_t)(in_sync ? vsync_line :
-		    blank_line);
-		channel->transfer_count = BLANK_WORDS;
+		if (in_field > v_front && in_field < v_front + v_sync) {
+			words = vsync_line;
+		} else if (in_field == v_front) {
+			/* Field 2's sync begins half a line late. */
+			words = second ? half_in_line : vsync_line;
+			count = second ? HALF_WORDS : BLANK_WORDS;
+		} else if (second && in_field == v_front + v_sync) {
+			words = half_out_line;
+			count = HALF_WORDS;
+		}
+		channel->read_addr = (uintptr_t)words;
+		channel->transfer_count = count;
 	} else {
 		uint32_t start = systick_counter_now();
 
-		take_line(slot, line - v_blank);
+		take_line(slot, in_field - blanking + first);
 		channel->read_addr = (uintptr_t)line_buf[slot];
 		channel->transfer_count = picture_words;
 
@@ -751,6 +807,12 @@ video_init(unsigned mode, video_scanline_fn scanline, void *ctx)
 	v_sync = timing->v_sync;
 	v_blank = timing->v_front + timing->v_sync + timing->v_back;
 	v_total = v_blank + timing->v_active;
+	interlaced = made->interlaced;
+	field2_start = v_total;		/* progressive: there is no field 2 */
+	if (interlaced) {
+		field2_start = v_blank + timing->v_active / 2;
+		v_total = video_timing_frame_lines(made);
+	}
 	picture_words = HEADER_WORDS + active_width / 2;
 
 	/*
@@ -777,6 +839,25 @@ video_init(unsigned mode, video_scanline_fn scanline, void *ctx)
 
 	blanking_words(blank_line, timing, false, active_width);
 	blanking_words(vsync_line, timing, true, active_width);
+	/*
+	 * The half lines: the usual start of a line, then the back porch
+	 * and picture width as two runs, split where the line is half
+	 * over. (A line here starts at its front porch, and so does the
+	 * sync of a whole vsync_line: the half is measured from there
+	 * too, so the two fields' syncs are exactly half a line apart.)
+	 */
+	unsigned h_total = timing->h_front + timing->h_sync + timing->h_back +
+	    timing->h_active;
+	unsigned before = h_total / 2 - timing->h_front - timing->h_sync;
+
+	blanking_words(half_in_line, timing, false, 0);
+	half_in_line[4] = HSTX_CMD_RAW_REPEAT | before;
+	half_in_line[6] = HSTX_CMD_RAW_REPEAT | (h_total - h_total / 2);
+	half_in_line[7] = sync_word(timing, false, true);
+	blanking_words(half_out_line, timing, true, 0);
+	half_out_line[4] = HSTX_CMD_RAW_REPEAT | before;
+	half_out_line[6] = HSTX_CMD_RAW_REPEAT | (h_total - h_total / 2);
+	half_out_line[7] = sync_word(timing, false, false);
 	for (unsigned slot = 0; slot < SCAN_CHANNELS; slot++) {
 		blanking_words(line_buf[slot], timing, false, 0);
 		line_buf[slot][HEADER_WORDS - 1] = HSTX_CMD_TMDS |
@@ -832,6 +913,12 @@ bool
 video_flash_safe(void)
 {
 	return core1_in_ram_loop;
+}
+
+bool
+video_can_interlace(void)
+{
+	return true;
 }
 
 #endif /* VEETEE_VIDEO_HSTX */

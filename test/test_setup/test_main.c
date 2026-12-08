@@ -33,6 +33,7 @@ setUp(void)
 	TEST_ASSERT_TRUE(grid_init(&grid, 80, 30, grid_make_cell(0, 0, 0, 0)));
 	settings_defaults(&settings);
 	videomode_offer_overclock(true);	/* as a debug build */
+	videomode_offer_interlace(true);
 	setup_begin(&setup, &settings, &grid, &font, VIDEO_MODE_640x480);
 }
 

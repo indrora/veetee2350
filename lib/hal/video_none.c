@@ -114,4 +114,10 @@ video_set_priority(uint8_t priority)
 	(void)priority;
 }
 
+bool
+video_can_interlace(void)
+{
+	return false;
+}
+
 #endif /* VEETEE_VIDEO_NONE */

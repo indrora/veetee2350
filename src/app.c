@@ -481,10 +481,17 @@ trial_modes(void)
 
 	for (unsigned id = 0; id < VIDEO_MODE_COUNT; id++) {
 		const struct video_mode *mode = video_mode(id);
-		/* (An empty monitor slot is never offered: no matter.) */
+		const struct video_timing *timing = video_mode_timing(id);
+		/*
+		 * (An empty monitor slot is never offered: no matter.) An
+		 * interlaced mode is always tried: the monitor listing
+		 * that size at that rate means the whole frame at once,
+		 * which is not what it would be getting.
+		 */
 		if (id != VIDEO_MODE_640x480 && (!edid_lists_mode(&monitor,
 		    mode->width, mode->height, mode->refresh_hz) ||
-		    video_mode_overclocked(id)))
+		    video_mode_overclocked(id) ||
+		    (timing != nullptr && timing->interlaced)))
 			modes |= 1u << id;
 	}
 	return modes;
@@ -2262,6 +2269,8 @@ app_init(void)
 	 * touching what is saved.
 	 */
 	videomode_offer_overclock(VEETEE_DEBUG_BUILD);
+	/* Interlace likewise, and only where the driver sends fields. */
+	videomode_offer_interlace(VEETEE_DEBUG_BUILD && video_can_interlace());
 	if (!video_mode_is_monitor(settings.resolution) &&
 	    !video_mode_offered(settings.resolution))
 		settings_set_mode(&settings, VIDEO_MODE_640x480);

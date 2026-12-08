@@ -51,6 +51,16 @@ static const struct video_timing fixed_timing[VIDEO_MODE_FIXED_COUNT] = {
 	    true, false, 360'000},
 	[VIDEO_MODE_1024x768_40] = {48, 32, 80, 1024, 3, 4, 10, 768,
 	    true, false, 372'000},
+	/*
+	 * 1024x768 interlaced (devlog 047). The line of 1024x768 @ 40:
+	 * 1184 pixels at 37.2 MHz, 31.4 kHz. A field is 139 lines of
+	 * blanking and 384 of picture, a frame 2 x 139 + 1 + 768 = 1047
+	 * lines, so 60.02 fields a second where the whole frame at once
+	 * gets 40. The blanking is long because the field rate is set by
+	 * padding it: the clock is already as fast as it goes.
+	 */
+	[VIDEO_MODE_1024x768I_60] = {48, 32, 80, 1024, 3, 5, 131, 768,
+	    true, true, 372'000, true},
 	[VIDEO_MODE_1024x768_30] = {48, 32, 80, 1024, 3, 4, 36, 768,
 	    true, false, 288'000},
 	/* These three are videomode_fit's, untouched (a test says so):
@@ -211,6 +221,13 @@ video_mode_overclocked(unsigned id)
 }
 
 static bool overclock_offered;	/* videomode_offer_overclock() */
+static bool interlace_offered;	/* videomode_offer_interlace() */
+
+void
+videomode_offer_interlace(bool offer)
+{
+	interlace_offered = offer;
+}
 
 void
 videomode_offer_overclock(bool offer)
@@ -227,8 +244,11 @@ videomode_overclock_offered(void)
 bool
 video_mode_offered(unsigned id)
 {
-	return video_mode_exists(id) && video_mode(id)->width != 0 &&
-	    (overclock_offered || !video_mode_overclocked(id));
+	const struct video_timing *timing = video_mode_timing(id);
+
+	return timing != nullptr &&
+	    (overclock_offered || !video_timing_overclocked(timing)) &&
+	    (interlace_offered || !timing->interlaced);
 }
 
 bool

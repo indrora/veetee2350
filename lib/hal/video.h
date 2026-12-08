@@ -85,6 +85,10 @@ void	video_get_stats(struct video_stats *out);
  */
 bool	video_flash_safe(void);
 
+/* Can this driver send an interlaced timing (videomode.h)? One that
+ * can't sends the first field's blanking and the whole picture. */
+bool	video_can_interlace(void);
+
 /* From the main loop, every pass: re-arms rendering after a yield. */
 void	video_poll(void);
 

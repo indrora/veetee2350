@@ -79,7 +79,45 @@ struct video_timing {
 	uint16_t	v_front, v_sync, v_back, v_active;
 	bool		h_positive, v_positive;	/* sync pulse is high */
 	uint32_t	bit_clk_khz;		/* 10 x the pixel clock */
+	/*
+	 * Interlaced: the frame goes out as two fields, the even picture
+	 * lines and then the odd ones, each behind a vertical blanking
+	 * interval of its own. The sink sees a vertical sync twice a
+	 * frame, so its "refresh rate" is the field rate: twice what the
+	 * same clock gives a whole frame, which is the point. v_front,
+	 * v_sync and v_back are the *first field's* blanking, in lines;
+	 * the second field's is half a line later and one line longer
+	 * (its sync starts and ends in mid-line: that half line is how a
+	 * sink tells the fields apart), so a frame is
+	 * 2 x blanking + 1 + v_active lines, an odd number. v_active is
+	 * the whole picture's height, and must be even.
+	 */
+	bool		interlaced;
 };
+
+/* Lines in a whole frame of `timing`, blanking and all. */
+static inline unsigned
+video_timing_frame_lines(const struct video_timing *timing)
+{
+	unsigned blanking = timing->v_front + timing->v_sync + timing->v_back;
+
+	return timing->interlaced ?
+	    2u * blanking + 1u + timing->v_active :
+	    blanking + timing->v_active;
+}
+
+/* Vertical syncs a second, in millihertz: frames, or fields when the
+ * timing is interlaced. What a monitor calls the refresh rate. */
+static inline unsigned
+video_timing_millihertz(const struct video_timing *timing)
+{
+	unsigned h_total = timing->h_front + timing->h_sync +
+	    timing->h_back + timing->h_active;
+	uint64_t lines = (uint64_t)h_total * video_timing_frame_lines(timing);
+
+	return (unsigned)((uint64_t)timing->bit_clk_khz * 100'000u *
+	    (timing->interlaced ? 2u : 1u) / lines);
+}
 
 /*
  * A timing for width x height at `max_refresh` Hz, or at the highest
@@ -107,6 +145,12 @@ bool	videomode_fit_clock(unsigned width, unsigned height,
  */
 void	videomode_offer_overclock(bool offer);
 bool	videomode_overclock_offered(void);
+/*
+ * The same switch for interlaced modes, off until somebody says the
+ * video driver can send fields (video.h, video_can_interlace) and that
+ * this is a build that tries things (devlog 047).
+ */
+void	videomode_offer_interlace(bool offer);
 
 /* Does this timing run the chip above its ordinary top clock? */
 static inline bool
@@ -144,7 +188,7 @@ bool	video_mode_overclocked(unsigned id);
 
 /*
  * May mode `id` be chosen in this build: a fixed mode or a filled slot,
- * and not an overclocked one unless those are offered? Saved settings
+ * and not an overclocked or interlaced one unless those are offered? Saved settings
  * and a trial's id come from another boot, perhaps another build, so
  * the boot asks this before it believes either.
  */

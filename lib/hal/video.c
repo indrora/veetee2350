@@ -542,4 +542,10 @@ video_flash_safe(void)
 	return core1_in_ram_loop;
 }
 
+bool
+video_can_interlace(void)
+{
+	return false;
+}
+
 #endif /* VEETEE_VIDEO_PIO */

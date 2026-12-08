@@ -658,11 +658,11 @@ format_timing(unsigned id, char *out, size_t size)
 	}
 	unsigned h_total = timing->h_active + timing->h_front +
 	    timing->h_sync + timing->h_back;
-	unsigned v_total = timing->v_active + timing->v_front +
-	    timing->v_sync + timing->v_back;
+	/* A whole frame's lines; when interlaced, the Hz are fields. */
+	unsigned v_total = video_timing_frame_lines(timing);
 	unsigned pixel_khz = timing->bit_clk_khz / 10u;
 	unsigned line_hz = pixel_khz * 1000u / h_total;
-	unsigned centihertz = (unsigned)((uint64_t)line_hz * 100u / v_total);
+	unsigned centihertz = video_timing_millihertz(timing) / 10u;
 
 	snprintf(out, size, "Timing: %u.%02u Hz, %u.%u kHz, %u.%02u MHz.  "
 	    "H %u fp %u sync %u%c bp %u = %u.  V %u fp %u sync %u%c bp %u = "
@@ -902,6 +902,8 @@ mode_note(const struct setup *setup, unsigned id, char *out, size_t size)
 	else if (timing != nullptr && video_timing_overclocked(timing))
 		snprintf(out, size, "overclock, %u MHz: asks to keep",
 		    (unsigned)(timing->bit_clk_khz / 1000u));
+	else if (trial && timing != nullptr && timing->interlaced)
+		snprintf(out, size, "sent as two fields: asks to keep");
 	else if (trial && (setup->range_modes >> id & 1u) != 0)
 		snprintf(out, size, "outside monitor's range: asks to keep");
 	else if (trial)

@@ -9,20 +9,19 @@
 #include "videomode.h"
 
 /* Overclocked modes are a debug build's: most tests here are about them. */
-void setUp(void) { videomode_offer_overclock(true); }
+void
+setUp(void)
+{
+	videomode_offer_overclock(true);
+	videomode_offer_interlace(true);
+}
 void tearDown(void) {}
 
-/* Frames a second of a timing, in millihertz. */
+/* Vertical syncs a second of a timing, in millihertz. */
 static unsigned
 millihertz(const struct video_timing *timing)
 {
-	unsigned h_total = timing->h_front + timing->h_sync +
-	    timing->h_back + timing->h_active;
-	unsigned v_total = timing->v_front + timing->v_sync +
-	    timing->v_back + timing->v_active;
-
-	return (unsigned)((uint64_t)timing->bit_clk_khz * 100'000u /
-	    ((uint64_t)h_total * v_total));
+	return video_timing_millihertz(timing);
 }
 
 /* Microseconds of vertical blanking. */
@@ -415,6 +414,29 @@ test_overclock_not_offered(void)
 	video_mode_define(VIDEO_MODE_MONITOR_0, 0, 0, false);
 }
 
+/* The interlaced mode: an odd frame, 60 fields, and off unless asked. */
+static void
+test_interlace(void)
+{
+	const struct video_timing *timing =
+	    video_mode_timing(VIDEO_MODE_1024x768I_60);
+
+	TEST_ASSERT_TRUE(timing->interlaced);
+	TEST_ASSERT_EQUAL(0, timing->v_active % 2);
+	TEST_ASSERT_EQUAL(1047, video_timing_frame_lines(timing));
+	TEST_ASSERT_UINT_WITHIN(100, 60'000, video_timing_millihertz(timing));
+	TEST_ASSERT_FALSE(video_mode_overclocked(VIDEO_MODE_1024x768I_60));
+	/* The same line as the progressive mode that gets 40 Hz. */
+	TEST_ASSERT_FALSE(video_mode_timing(VIDEO_MODE_1024x768_40)
+	    ->interlaced);
+	TEST_ASSERT_EQUAL(785, video_timing_frame_lines(
+	    video_mode_timing(VIDEO_MODE_1024x768_40)));
+	TEST_ASSERT_TRUE(video_mode_offered(VIDEO_MODE_1024x768I_60));
+	videomode_offer_interlace(false);
+	TEST_ASSERT_FALSE(video_mode_offered(VIDEO_MODE_1024x768I_60));
+	TEST_ASSERT_TRUE(video_mode_offered(VIDEO_MODE_1024x768_40));
+}
+
 static void
 test_overclock(void)
 {
@@ -515,6 +537,7 @@ main(void)
 	RUN_TEST(test_reach);
 	RUN_TEST(test_range_limits);
 	RUN_TEST(test_overclock);
+	RUN_TEST(test_interlace);
 	RUN_TEST(test_overclock_not_offered);
 	RUN_TEST(test_pinned_slot);
 	return UNITY_END();
