@@ -68,6 +68,12 @@ const struct machine machine = {
 		.miso = RP2350_PI_CONSOLE_SD_SPI_MISO_PIN,
 		.cs = RP2350_PI_CONSOLE_SD_SPI_CS_PIN,
 	},
+	.ddc = {
+		/* 2.2k pull-ups to the socket's switched 5 V, on the board. */
+		.i2c = 0,
+		.sda = RP2350_PI_CONSOLE_HDMI_SDA_PIN,
+		.scl = RP2350_PI_CONSOLE_HDMI_SCL_PIN,
+	},
 	.hstx = {
 		/*
 		 * Pairs in the order CK, D0, D1, D2 from GPIO 12 up, and

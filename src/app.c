@@ -30,6 +30,8 @@
 #include "button.h"
 #include "capture_sd.h"
 #include "card.h"
+#include "ddc.h"
+#include "edid.h"
 #include "flashcfg.h"
 #include "font.h"
 #include "hidkbd.h"
@@ -440,6 +442,82 @@ static uint32_t feed_passes, feed_idle_passes;
  * shuts it as the settings say; the wait lets the line drain first
  * (about 100 characters, 9 ms at this speed).
  */
+/*
+ * The monitor, as its EDID describes it (lib/edid), read once at boot.
+ * Nothing acts on this yet: it is shown (the boot banner, the stats
+ * log), and choosing video modes from it is the next step
+ * (docs/plan-board-split.md). monitor_state says how the read went.
+ * The raw blocks are kept for the stats log to dump, so a monitor that
+ * parses oddly can become a test case (test/test_edid).
+ */
+static struct edid_info monitor;
+static const char *monitor_state = "not read";
+static uint8_t monitor_raw[2][EDID_BLOCK_SIZE];
+static uint8_t monitor_raw_blocks;
+
+static void
+read_monitor(void)
+{
+	static_assert(DDC_BLOCK_SIZE == EDID_BLOCK_SIZE);
+
+	if (machine.ddc.i2c < 0) {
+		monitor_state = "no DDC on this board";
+		return;
+	}
+	if (!ddc_read_block(0, monitor_raw[0])) {
+		monitor_state = "no answer";
+		return;
+	}
+	monitor_raw_blocks = 1;
+	switch (edid_parse_base(monitor_raw[0], &monitor)) {
+	case EDID_OK:
+		break;
+	case EDID_BAD_CHECKSUM:
+		monitor_state = "bad checksum";
+		return;
+	default:
+		monitor_state = "not an EDID";
+		return;
+	}
+	monitor_state = "ok";
+	/* One extension is all DDC reads (ddc.h); more are ignored. */
+	if (monitor.extensions == 0)
+		return;
+	if (!ddc_read_block(1, monitor_raw[1])) {
+		monitor_state = "ok, extension unread";
+		return;
+	}
+	monitor_raw_blocks = 2;
+	if (edid_parse_extension(monitor_raw[1], &monitor) != EDID_OK)
+		monitor_state = "ok, extension not understood";
+}
+
+/* One line on the monitor for the boot banner. */
+static void
+describe_monitor(char *out, size_t size)
+{
+	if (monitor.version == 0) {
+		snprintf(out, size, "monitor: %s", monitor_state);
+		return;
+	}
+	int len = snprintf(out, size, "monitor: %s %s (%s)",
+	    monitor.vendor, monitor.name[0] != '\0' ? monitor.name : "?",
+	    monitor.hdmi ? "HDMI" : "DVI");
+	if (monitor.detailed_count > 0 && len > 0 && (size_t)len < size) {
+		const struct edid_timing *best = &monitor.detailed[0];
+		len += snprintf(out + len, size - (size_t)len,
+		    ", prefers %ux%u @ %u", best->h_active, best->v_active,
+		    edid_timing_refresh(best));
+	}
+	if (len > 0 && (size_t)len < size)
+		snprintf(out + len, size - (size_t)len, "; this mode: %s",
+		    edid_lists_mode(&monitor,
+		    video_modes[running_resolution].width,
+		    video_modes[running_resolution].height,
+		    video_modes[running_resolution].refresh_hz) ?
+		    "listed" : "not listed");
+}
+
 static void
 boot_hello(void)
 {
@@ -1310,6 +1388,69 @@ poll_bell(void)
 
 #ifdef VEETEE_SERIAL_STATS
 /*
+ * The monitor's EDID for the stats log: the summary every time, then
+ * in turn its timings, the modes it lists and the raw blocks in hex (paste
+ * them into test/test_edid to make a monitor a test case).
+ */
+static void
+report_monitor(void)
+{
+	static unsigned reports;
+
+	usbio_printf("[edid] %s: %s \"%s\" %04x, 1.%u, %u cm x %u cm, %s, "
+	    "%u ext, range %s %u-%u Hz %u-%u kHz max %u MHz, tmds max %u "
+	    "MHz%s\r\n", monitor_state, monitor.vendor, monitor.name,
+	    monitor.product, monitor.revision, monitor.width_cm,
+	    monitor.height_cm, monitor.hdmi ? "HDMI" : "DVI",
+	    monitor.extensions, monitor.has_range ? "yes" : "no",
+	    monitor.min_v_hz, monitor.max_v_hz, monitor.min_h_khz,
+	    monitor.max_h_khz, monitor.max_pixel_mhz, monitor.max_tmds_mhz,
+	    monitor.truncated ? ", lists truncated" : "");
+	/*
+	 * The rest a piece a second, ten seconds a lap: all of it at once
+	 * overflows the debug text queue (usbio.h) and arrives as none.
+	 */
+	unsigned step = reports++ % 10;
+	if (step == 0) {
+		for (unsigned i = 0; i < monitor.detailed_count; i++) {
+			const struct edid_timing *timing =
+			    &monitor.detailed[i];
+			usbio_printf("[edid] timing %u: %lu kHz, h "
+			    "%u+%u+%u+%u %c, v %u+%u+%u+%u %c%s, %u Hz\r\n",
+			    i, (unsigned long)timing->pixel_khz,
+			    timing->h_active, timing->h_front,
+			    timing->h_sync, timing->h_back,
+			    timing->h_sync_positive ? '+' : '-',
+			    timing->v_active, timing->v_front,
+			    timing->v_sync, timing->v_back,
+			    timing->v_sync_positive ? '+' : '-',
+			    timing->interlaced ? " interlaced" : "",
+			    edid_timing_refresh(timing));
+		}
+	} else if (step == 1) {
+		/* width x height @ Hz / enum edid_source */
+		usbio_printf("[edid] modes:");
+		for (unsigned i = 0; i < monitor.mode_count; i++)
+			usbio_printf(" %ux%u%s@%u/%u", monitor.modes[i].width,
+			    monitor.modes[i].height,
+			    monitor.modes[i].interlaced ? "i" : "",
+			    monitor.modes[i].refresh_hz,
+			    monitor.modes[i].source);
+		usbio_printf("\r\n");
+	} else {
+		/* Steps 2-9: the two blocks, 32 bytes a line. */
+		unsigned line = step - 2, block = line / 4;
+		if (block >= monitor_raw_blocks)
+			return;
+		usbio_printf("[edid] raw %u.%u:", block, line % 4);
+		for (unsigned i = 0; i < 32; i++)
+			usbio_printf(" %02x",
+			    monitor_raw[block][line % 4 * 32 + i]);
+		usbio_printf("\r\n");
+	}
+}
+
+/*
  * Debug builds only (-DVEETEE_SERIAL_STATS): print scanout statistics to
  * the host once a second, on the line port.
  */
@@ -1343,6 +1484,7 @@ report_stats(void)
 	    (unsigned long)stats.starved, (unsigned long)stats.yields,
 	    video_line_budget());
 	usbio_printf("[usb] keyboard port %s\r\n", usbhost_refresh());
+	report_monitor();
 	/* Host output this second: fed in the blanking gap (frames that
 	 * had some), fed mid-frame because of a backlog (devlog 031). */
 	static uint32_t seen_idle, seen_busy, seen_frames, seen_passes,
@@ -1442,6 +1584,8 @@ app_init(void)
 	splash_up = true;
 	video_init(running_resolution, splash_scanline, &splash);
 	splash_until = now_ms() + SPLASH_MS;
+	/* ~25 ms, behind the splash; the picture is already up. */
+	read_monitor();
 	/* After video_init: its TMDS buffers come off the heap first. */
 	term_set_graphics_budget(&term, GRAPHICS_BUDGET, board_free_heap);
 	term_set_keepalive(&term, board_watchdog_feed);
@@ -1473,6 +1617,9 @@ app_init(void)
 	    strcmp(board_reset_reason(), "brown-out") == 0 ?
 	    "  (the supply dipped: a USB device plugged in?)" : "");
 	term_feed(&term, (const uint8_t *)detail, (size_t)len);
+	describe_monitor(detail, sizeof(detail));
+	term_feed(&term, (const uint8_t *)detail, strlen(detail));
+	term_feed(&term, (const uint8_t *)"\r\n", 2);
 	if (VEETEE_DEBUG_BUILD) {
 		static const char debug[] = "\x1b[1mdebug build:\x1b[22m"
 		    VEETEE_DEBUG_FEATURES "\r\n";

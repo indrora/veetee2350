@@ -379,3 +379,17 @@ buys (more Sixel pages, scrollback, colour depth).
   which video modes to offer from that; the other six modes aren't
   tested on HSTX by hand before then. So the parser (pure, in `lib/`,
   host-tested) moves ahead of the rest of phase 5.
+- 2026-12-07: **EDID is read and parsed** (devlog 037). `lib/edid`
+  (pure: base block and one CTA-861 extension; 11 host tests, one of
+  them the bench capture dongle's real ROM) and `lib/hal/ddc.c` (I2C0,
+  pins in `struct machine`; the Waveshare board's are from the
+  schematic and unrun). Read once at boot, shown in the banner and the
+  stats log; nothing acts on it. Also seen: 800x480 @ 60 runs on HSTX
+  (set from SET-UP; 8517 worst of 9920 cycles a line, no starved
+  lines), a mode the dongle doesn't list.
+
+  Next, and a design question before it is code: what makes an
+  unlisted mode safe to offer (range limits, the TMDS ceiling, a
+  confirm-or-revert in SET-UP?), and what to do when there is no EDID
+  at all. Then HPD and a re-read on hot-plug.
+

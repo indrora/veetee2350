@@ -1,0 +1,8 @@
+{
+  "name": "edid",
+  "version": "0.1.0",
+  "description": "EDID and CTA-861 extension parser (pure, no allocation)",
+  "build": {
+    "flags": "-Os"
+  }
+}

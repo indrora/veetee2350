@@ -8,7 +8,7 @@
   native`. Two boards, one tree: `docs/plan-board-split.md`. Pins and
   PIO blocks live in `lib/hal/machine_<board>.c`, never in a driver.
 - Hardware, hw2: DVI on HSTX, GPIO 12-19 (`lib/hal/video_hstx.c`;
-  only 640x480 @ 60 has been tried); USB host on GPIO 32/33 (PIO-USB patch 7). `console-debug`
+  only 640x480 @ 60 has been tried); USB host on GPIO 32/33 (PIO-USB patch 7). The monitor's EDID is read at boot (`lib/hal/ddc.c`, parsed by `lib/edid`) and only reported: the banner, and `[edid]` in a stats build. `console-debug`
   for the automation HID, `console-stats` for numbers,
   `console-headless` for no video at all, `console-bringup` for one
   line on UART1 (GPIO 20, 115200) at boot. **Never configure GPIO

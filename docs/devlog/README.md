@@ -40,6 +40,7 @@ was learned.
 34. [A second board: the same firmware on the RP2350 Pi Console, with no picture yet](034-second-board.md)
 35. [First light on HSTX: a new video driver, three DMA channels, and red came out red](035-hstx-first-light.md)
 36. [A keyboard on the second board: PIO-USB learns about pins above 31](036-usb-host-hw2.md)
+37. [Asking the monitor what it is: an EDID parser, DDC, and a ROM that lists 256x160](037-edid.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`

@@ -108,6 +108,16 @@ struct machine {
 	} sd;
 
 	/*
+	 * DDC: the I2C lines of the DVI/HDMI socket, where the monitor's
+	 * EDID is read (ddc.c).
+	 */
+	struct {
+		int8_t	 i2c;		/* instance number; -1: not wired */
+		uint8_t	 sda;
+		uint8_t	 scl;
+	} ddc;
+
+	/*
 	 * DVI on HSTX (video_hstx.c; nobody else reads this, and it is
 	 * all zeroes on a board whose DVI isn't there). HSTX's eight
 	 * outputs are fixed to GPIO 12-19, output bit n on GPIO 12 + n,

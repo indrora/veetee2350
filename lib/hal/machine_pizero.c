@@ -53,6 +53,16 @@ const struct machine machine = {
 		.miso = 40,
 		.cs = 43,
 	},
+	.ddc = {
+		/*
+		 * From the schematic, and those pins do reach I2C0. Never
+		 * run: whether the board has pull-ups on them is unknown,
+		 * and without any a read just times out (ddc.c).
+		 */
+		.i2c = 0,
+		.sda = 44,
+		.scl = 45,
+	},
 };
 
 #endif /* VEETEE_BOARD_PIZERO */
