@@ -13,6 +13,9 @@
   `console-headless` for no video at all, `console-bringup` for one
   line on UART1 (GPIO 20, 115200) at boot. **Never configure GPIO
   44 there: low switches the board off.**
+- hw2's PSRAM (8 MiB, CS on GPIO 0) is `lib/hal/coldmem.h`: cold data
+  only, never anything the scanline path or an interrupt reads; retime
+  it after any sysclk change (devlog 041). The Waveshare board has none.
 - Hardware: Waveshare RP2350-PiZero (RP2350B). DVI TMDS on GPIO 32–39
   (PIO GPIO base must be 16), see `lib/hal/video.c`. HAT pinout (UART,
   PS/2) and the header map: `docs/hat.md` -- firmware for those follows

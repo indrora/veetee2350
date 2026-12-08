@@ -168,6 +168,13 @@ The rule is **"show your work"**:
   writes take XIP away. `python3 tools/core1_audit.py
   .pio/build/pizero/firmware.elf` checks this. Run it after touching
   anything core 1 can reach.
+- **Nothing the scanline path or an interrupt reads may live in
+  PSRAM** (`hal/coldmem.h`). It shares the flash's QSPI bus: slow when
+  the XIP cache misses, and gone entirely for the ~45 ms of a settings
+  write. PSRAM is the cold store -- scrollback, pictures not on screen,
+  fonts being previewed -- and what is to be drawn is copied to SRAM
+  first. Anything that changes sysclk calls `coldmem_retime()` beside
+  `board_flash_timing()` before touching it again (devlog 041).
 - Use fixed-width types (`uint8_t`, `uint32_t`) for hardware and
   wire-format data, and `int`/`size_t` for counts and indices.
 - `static_assert` every layout assumption (struct sizes, table lengths).

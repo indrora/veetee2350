@@ -16,10 +16,16 @@
  * core's own variants directory; platformio.ini puts that directory on
  * the include path for this board instead.
  *
- * Not here yet, on purpose: RP2350_PSRAM_CS. Defining it makes the core
- * probe and map the PSRAM before main; that waits until the board has
- * booted once without it (plan, phase 2 step 6).
+ * RP2350_PSRAM_CS makes the core probe, size and map the PSRAM before
+ * main (cores/rp2040/psram.cpp) and gives it a heap of its own
+ * (pmalloc); malloc stays in SRAM. The board had to boot without it
+ * first (plan, phase 2 step 6), and did. The firmware's side is
+ * lib/hal/coldmem.h.
  */
+
+// APS6404L, 8 MB, chip select XIP_CS1n on GPIO 0 (boards/rp2350_pi_console.json
+// gives the linker its length).
+#define RP2350_PSRAM_CS (0u)
 
 #define PICO_RP2350A 0 // RP2350B (QFN-80, GPIO 0-47)
 

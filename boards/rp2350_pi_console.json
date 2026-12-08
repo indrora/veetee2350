@@ -38,6 +38,7 @@
     "upload": {
         "maximum_ram_size": 524288,
         "maximum_size": 16777216,
+        "psram_length": 8388608,
         "require_upload_port": true,
         "native_usb": true,
         "use_1200bps_touch": true,

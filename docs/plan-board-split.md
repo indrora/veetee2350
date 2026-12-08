@@ -256,7 +256,10 @@ cutting `render.c`, any change to PIO-USB, the `console` envs.
 3. LED, then the USB CDC banner (`machine.name`, reset reason).
 4. RS-232 and TTL ports, with `getty.py`.
 5. SD on its moved pins.
-6. PSRAM: size, a pattern test, and the test again after a sysclk change
+6. **Done (devlog 041):** 8 MiB found, 4 MiB pattern test clean after
+   the video mode's sysclk change and after a settings save; no retime
+   needed after a flash write. `hal/coldmem.h` is the interface. Was:
+   PSRAM: size, a pattern test, and the test again after a sysclk change
    and after a settings save (`psram_reinit_timing()` next to
    `board_flash_timing()`). The parts as fitted (from the user,
    2026-12-07): flash W25Q128JVSIQ, PSRAM APS6404L-3SQR-ZR. Check the

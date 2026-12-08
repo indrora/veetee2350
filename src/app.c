@@ -30,6 +30,7 @@
 #include "button.h"
 #include "capture_sd.h"
 #include "card.h"
+#include "coldmem.h"
 #include "ddc.h"
 #include "edid.h"
 #include "flashcfg.h"
@@ -646,6 +647,43 @@ monitor_words(void)
 	return words;
 }
 
+/*
+ * The cold store (coldmem.h), for the boot banner: how much PSRAM the
+ * board has. Debug builds also test some of it each time this is asked
+ * (a pattern over COLDMEM_TEST_BYTES, written and read back), say how
+ * that went, and log it: at boot that is the test after the video
+ * mode's sysclk change, and save_work asks again after a flash write,
+ * the two things that could unseat it.
+ */
+#define COLDMEM_TEST_BYTES	(4u * 1024u * 1024u)
+
+static void
+describe_coldmem(const char *when, char *out, size_t size)
+{
+	size_t bytes = coldmem_size();
+
+	if (bytes == 0) {
+		snprintf(out, size, "PSRAM: none");
+		return;
+	}
+	int len = snprintf(out, size, "PSRAM: %u MiB, %u KiB free",
+	    (unsigned)(bytes >> 20), (unsigned)(coldmem_free() >> 10));
+	if (VEETEE_DEBUG_BUILD && len > 0 && (size_t)len < size) {
+		uint32_t micros = 0;
+		size_t bad = coldmem_test(COLDMEM_TEST_BYTES, &micros);
+
+		if (bad == SIZE_MAX)
+			snprintf(out + len, size - (size_t)len,
+			    "; test: couldn't allocate");
+		else
+			snprintf(out + len, size - (size_t)len,
+			    "; test of %u MiB: %lu bad words, %lu ms",
+			    (unsigned)(COLDMEM_TEST_BYTES >> 20),
+			    (unsigned long)bad, (unsigned long)(micros / 1000));
+		usbio_printf("[psram] %s: %s\r\n", when, out);
+	}
+}
+
 /* One line on the monitor for the boot banner. */
 static void
 describe_monitor(char *out, size_t size)
@@ -1114,6 +1152,8 @@ leave_setup(bool apply)
  * stored until the trial is confirmed, so the record keeps the mode
  * that is saved now.
  */
+static char save_coldmem[96];	/* debug builds: PSRAM after the last save */
+
 static bool
 save_work(void)
 {
@@ -1122,7 +1162,18 @@ save_work(void)
 	if (setup_mode_on_trial(&setup))
 		record.resolution = settings.resolution;
 	settings_seal(&record);
-	return flashcfg_write(&record, sizeof(record));
+	bool written = flashcfg_write(&record, sizeof(record));
+	if (VEETEE_DEBUG_BUILD) {
+		/*
+		 * Did the PSRAM come through the flash write? Logged, and
+		 * kept for SET-UP's message line: the log over the HID
+		 * loses lines when the board has just been deaf for a
+		 * flash write, and a capture of the screen does not.
+		 */
+		describe_coldmem("after a save", save_coldmem,
+		    sizeof(save_coldmem));
+	}
+	return written;
 }
 
 static void
@@ -1147,7 +1198,8 @@ setup_act(enum setup_action action)
 	case SETUP_SAVE:
 		if (save_work()) {
 			setup_saved(&setup);
-			setup_message(&setup, "Saved. Applied on exit.");
+			setup_message(&setup, VEETEE_DEBUG_BUILD ?
+			    save_coldmem : "Saved. Applied on exit.");
 		} else {
 			setup_message(&setup, "Save FAILED.");
 		}
@@ -2045,6 +2097,9 @@ app_init(void)
 	    "  (the supply dipped: a USB device plugged in?)" : "");
 	term_feed(&term, (const uint8_t *)detail, (size_t)len);
 	describe_monitor(detail, sizeof(detail));
+	term_feed(&term, (const uint8_t *)detail, strlen(detail));
+	term_feed(&term, (const uint8_t *)"\r\n", 2);
+	describe_coldmem("boot", detail, sizeof(detail));
 	term_feed(&term, (const uint8_t *)detail, strlen(detail));
 	term_feed(&term, (const uint8_t *)"\r\n", 2);
 	if (VEETEE_DEBUG_BUILD) {

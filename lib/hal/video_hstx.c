@@ -92,6 +92,7 @@
 #include "pico/multicore.h"
 
 #include "board.h"
+#include "coldmem.h"
 #include "video_modes.h"
 
 static_assert(NUM_BANK0_GPIOS == 48, "RP2350B (48 GPIO) build required");
@@ -755,6 +756,7 @@ video_init(unsigned mode, video_scanline_fn scanline, void *ctx)
 		panic("video: cannot reach %lu kHz sysclk",
 		    (unsigned long)timing->bit_clk_khz);
 	board_flash_timing(sys_hz);	/* now exactly right for the new clock */
+	coldmem_retime();		/* and the PSRAM's, if there is one */
 	/* clk_hstx: half the bit clock, since HSTX sends on both edges. */
 	if (!clock_configure(clk_hstx, 0,
 	    CLOCKS_CLK_HSTX_CTRL_AUXSRC_VALUE_CLK_SYS, sys_hz, sys_hz / 2))

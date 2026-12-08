@@ -58,6 +58,7 @@
 #include "pico/multicore.h"
 
 #include "board.h"
+#include "coldmem.h"
 #include "video_modes.h"
 
 /*
@@ -493,6 +494,7 @@ video_init(unsigned mode, video_scanline_fn scanline, void *ctx)
 		panic("video: cannot reach %lu kHz sysclk",
 		    (unsigned long)timing->bit_clk_khz);
 	board_flash_timing(sys_hz);	/* now exactly right for the new clock */
+	coldmem_retime();		/* and the PSRAM's, if there is one */
 #ifdef VEETEE_FLASH_PROBE
 	board_flash_probe(sys_hz, &video_flash_probe_result);
 #endif
