@@ -134,9 +134,23 @@ A core that can't do 432 MHz gets its sums wrong anywhere. This goes
 wrong in the same few instructions after the picture starts, which is
 more like a stack being damaged by something of ours that behaves
 differently in this mode: an interrupt handler, most likely, since
-start-up code itself is the same at every clock. Not proven. The next
-step is a trial with the USB host left off, then one with the render
-interrupt's stack use measured, and neither has been run.
+start-up code itself is the same at every clock. Not proven.
+
+Run 4, with the USB host not started on an overclock trial (also not
+kept): start-up got further, as far as mounting the SD card, and
+faulted in SdFat's `FsCache::prepare` at `ldr r3, [r3, #16]`, reading
+a vtable through a pointer that was no longer one. So not the USB
+host either. Four runs, four places, and every time it is a pointer or
+a return address that has gone bad.
+
+The thing all four have in common is on the screen, not in the crash
+record. In every run the picture is `img/046-432-stuck.jpg` from the
+first capture on: one line of the splash, repeated all the way down,
+while core 0 carries on through seconds of start-up before it trips.
+The renderer stops after its first line at 432 MHz, and whatever
+stops it is the likeliest thing to be eating memory. That is where to
+look next: what the HSTX driver's line interrupt and core 1 do at
+this clock that they don't at 372.
 
 Until then the overclocked modes stay offered: the trial is doing its
 job, and now says so.
