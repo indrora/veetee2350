@@ -134,8 +134,16 @@ serial_begin(unsigned which, const struct serial_format *format)
 	 * breaks and framing errors. */
 	gpio_pull_up(PIN_RX);
 	if (rts_cts) {
-		gpio_set_function(PIN_CTS, UART_FUNCSEL_NUM(SERIAL_UART,
-		    PIN_CTS));
+		/*
+		 * Not UART_FUNCSEL_NUM, which is for TX and RX only. On
+		 * the RP2350 a UART's CTS and RTS pins (2 and 3 mod 4)
+		 * have a second function, F11, that makes them another
+		 * TX and RX, and that is what the macro picks for them.
+		 * It made CTS a transmitter: flow control never held
+		 * anything back, and the pin fought whatever drove it
+		 * (hw2's RS-232 receiver; devlog 039). CTS is plain F2.
+		 */
+		gpio_set_function(PIN_CTS, GPIO_FUNC_UART);
 		gpio_pull_up(PIN_CTS);	/* unconnected: hold off, not send */
 		gpio_init(PIN_RTS);
 		gpio_set_dir(PIN_RTS, GPIO_OUT);

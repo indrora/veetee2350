@@ -44,8 +44,38 @@ ways: typed keys arrive at the host, the host's text arrives on the
 screen. Then, with a cable the user wasn't sure was the right one,
 the RS-232 port on the RJ45: keys typed on the board arrived at the
 host through a USB RS-232 adapter, and the host's line came up on the
-screen (the user's eyes for that half). 115200 8N1, no flow control;
-RTS/CTS on it is still untried.
+screen (the user's eyes for that half). 115200 8N1.
+
+## RTS/CTS: it never worked, anywhere
+
+Then flow control on that port. The host dropped its RTS, the board
+was asked to type, and the text came straight through: CTS held
+nothing back.
+
+`serial.c` chose the CTS pin's function with the SDK's
+`UART_FUNCSEL_NUM`. That macro is for TX and RX pins. On the RP2350 a
+UART's CTS and RTS pins have a second function, F11, which makes them
+another TX and RX, and for those pins F11 is what the macro returns. So
+turning flow control on made CTS a *transmitter*: nothing was ever held
+back, and on hw2 the pin drove against the RS-232 receiver's output for
+the minute it took to notice. The same on the Waveshare board's GPIO 6
+since devlog 030, where flow control was written and, it turns out,
+never once tried with a host that said stop.
+
+CTS is plain F2 now. Proven on hw2: with the host's RTS low the board
+sent nothing for six seconds, and the held text arrived the moment RTS
+went high.
+
+The other half, the board telling the host to stop, is **not shown**.
+It needs the board's 8 KiB receive ring to fill, and the terminal eats
+115200 baud without trying, in SET-UP too. Three attempts to hold the
+main loop still (a video-mode trial ignores the line) saw the host's
+CTS never drop, but none of them is evidence either way: the bench
+was changing under the test, and the last one turned out to have run
+with the line back on USB.
+
+SET-UP's flow control line also named the Waveshare header's pins on
+every board; the pins are in each port's own text now.
 
 Seen on the way: a UART that isn't the chosen line leaves its TX pin
 as the chip resets it, pulled low, which an adapter on the other end
@@ -69,7 +99,9 @@ the banner was written, before enumeration: usually "no device".
 
 ## Not done
 
-- RTS/CTS on the RS-232 port.
+- The board's RTS: seeing it stop a host. Wants a way to stall the
+  reader on purpose.
+- RTS/CTS on the Waveshare board, now that CTS can work there.
 - The Waveshare board: nothing since the board split has run there,
   and this changes its `machine` too.
 - 1280x720 @ 30 on HSTX.

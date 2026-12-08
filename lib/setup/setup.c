@@ -323,7 +323,7 @@ format_value(const struct setup *setup, unsigned item, char *out, size_t len)
 		break;
 	case ITEM_FLOW:
 		snprintf(out, len, "%s", work->line_flow == FLOW_RTS_CTS ?
-		    "RTS/CTS  (pins 26 RTS, 31 CTS)" : "none");
+		    "RTS/CTS" : "none");	/* which pins: the port's text */
 		break;
 	/* The directory shows what's on each page, in brief. */
 	case ITEM_PAGE_DISPLAY:

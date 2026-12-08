@@ -25,7 +25,7 @@ const struct machine machine = {
 		 * RX pin 10, CTS pin 31, RTS pin 26 (docs/hat.md). The
 		 * only one: serial[1] stays empty.
 		 */
-		.label = "UART  (header pins 8 TX, 10 RX)",
+		.label = "UART  (pins 8 TX, 10 RX, 31 CTS, 26 RTS)",
 		.uart = 1,
 		.tx = 4,
 		.rx = 5,

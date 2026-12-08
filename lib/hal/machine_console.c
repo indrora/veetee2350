@@ -36,7 +36,7 @@ const struct machine machine = {
 		 * First, because it was the only one for a while and
 		 * settings saved then say "UART" and mean this.
 		 */
-		.label = "TTL  (3-pin header, 3.3 V)",
+		.label = "TTL  (3-pin header, 3.3 V, no RTS/CTS)",
 		.uart = 1,
 		.tx = RP2350_PI_CONSOLE_UART1_TX_PIN,
 		.rx = RP2350_PI_CONSOLE_UART1_RX_PIN,
@@ -47,7 +47,7 @@ const struct machine machine = {
 		 * UART0 through the SP3232, on the RJ45 in the Cisco
 		 * console pinout: real RS-232 levels, with RTS and CTS.
 		 */
-		.label = "RS-232  (RJ45, Cisco pinout)",
+		.label = "RS-232  (RJ45, Cisco pinout, RTS/CTS)",
 		.uart = 0,
 		.tx = RP2350_PI_CONSOLE_UART0_TX_PIN,
 		.rx = RP2350_PI_CONSOLE_UART0_RX_PIN,
