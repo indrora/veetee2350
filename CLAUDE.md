@@ -8,7 +8,7 @@
   native`. Two boards, one tree: `docs/plan-board-split.md`. Pins and
   PIO blocks live in `lib/hal/machine_<board>.c`, never in a driver.
 - Hardware, hw2: DVI on HSTX, GPIO 12-19 (`lib/hal/video_hstx.c`;
-  only 640x480 @ 60 has been tried); USB host on GPIO 32/33 (PIO-USB patch 7). Two UARTs: SET-UP's Port "TTL" is UART1 on the 3-pin header (GPIO 20/21), "RS-232" is UART0 on the RJ45 (GPIO 28-31; CTS proven, the board's RTS not). The monitor's EDID is read at boot (`lib/hal/ddc.c`, parsed by `lib/edid`) and decides which video modes SET-UP takes on trial (devlog 038: one boot, Enter keeps, else the old mode). If `pio run -t upload` can't find the board, do the 1200-baud touch and `picotool load -x` by hand. `console-debug`
+  only 640x480 @ 60 has been tried); USB host on GPIO 32/33 (PIO-USB patch 7). Two UARTs: SET-UP's Port "TTL" is UART1 on the 3-pin header (GPIO 20/21), "RS-232" is UART0 on the RJ45 (GPIO 28-31, RTS/CTS proven). The monitor's EDID is read at boot (`lib/hal/ddc.c`, parsed by `lib/edid`) and decides which video modes SET-UP takes on trial (devlog 038: one boot, Enter keeps, else the old mode). If `pio run -t upload` can't find the board, do the 1200-baud touch and `picotool load -x` by hand. `console-debug`
   for the automation HID, `console-stats` for numbers,
   `console-headless` for no video at all, `console-bringup` for one
   line on UART1 (GPIO 20, 115200) at boot. **Never configure GPIO
@@ -27,7 +27,7 @@
   build (`pio run -e pizero-debug -t upload`), then `cd tools && uv run
   sendkeys.py 'key:ctrl+F3' 'wait:-> hotkey' ...` through its automation
   HID (devlog 029). Debug text comes back over the HID (`--log`), never
-  down the line. Never leave the virtual BOOTSEL down: 5 s is a factory
+  down the line. `'line:hold'` / `'line:go'` stop and restart the board reading its line (flow-control tests). Never leave the virtual BOOTSEL down: 5 s is a factory
   reset of the user's settings.
 - Fonts: edit `tools/fonts.toml`, then `cd tools && uv run ttf2psf.py`
   regenerates `fonts/psf/` and `lib/font/fonts_builtin.c`.

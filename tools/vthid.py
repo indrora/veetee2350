@@ -26,7 +26,7 @@ VENDOR_PAGE = 0xFF00          # usage page of the generic in/out descriptor
 RASPBERRY_PI_VID = 0x2E8A
 REPORT_SIZE = 64
 TEXT_MAX = REPORT_SIZE - 2
-KEYBOARD, TYPE, BOOTSEL, LOG = 1, 2, 3, 4
+KEYBOARD, TYPE, BOOTSEL, LOG, HOLD_LINE = 1, 2, 3, 4, 5
 
 # HID keyboard page usages by name (USB HID Usage Tables, page 0x07).
 USAGES = {f"f{n}": 0x3A + n - 1 for n in range(1, 13)}
@@ -105,6 +105,7 @@ class VeeTee:
         # step) must still satisfy the next wait.
         self.seen = []
         self.bootsel_held = False
+        self.line_held = False
 
     def __enter__(self):
         return self
@@ -118,6 +119,8 @@ class VeeTee:
         # the real one, or run `sendkeys.py b:up`.)
         if self.bootsel_held:
             self.bootsel(False)
+        if self.line_held:
+            self.hold_line(False)   # never leave the terminal deaf
         self.device.close()
 
     def send(self, kind, payload=b""):
@@ -161,6 +164,11 @@ class VeeTee:
     def bootsel(self, down):
         self.send(BOOTSEL, bytes([1 if down else 0]))
         self.bootsel_held = down
+
+    def hold_line(self, held):
+        """Stop the VeeTee reading its line (True), or let it again."""
+        self.send(HOLD_LINE, bytes([1 if held else 0]))
+        self.line_held = held
 
     def hold_bootsel(self, seconds):
         self.bootsel(True)

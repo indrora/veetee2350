@@ -22,13 +22,15 @@ struct automation {
 	struct hidkbd	 keyboard;	/* AUTOMATION_KEYBOARD reports */
 	struct keys	 typed;		/* AUTOMATION_TYPE bytes */
 	bool		 bootsel;	/* AUTOMATION_BOOTSEL: held down */
+	bool		 hold_line;	/* AUTOMATION_HOLD_LINE: don't read it */
 };
 
 void	automation_init(struct automation *automation);
 
 /*
  * One OUT report: the key events in it, in order (up to `max`; returns
- * how many). A BOOTSEL report sets `bootsel` and has none; an unknown
+ * how many). A BOOTSEL report sets `bootsel` and a HOLD_LINE
+ * report `hold_line`, and they have none; an unknown
  * type has none.
  */
 unsigned automation_report(struct automation *automation,

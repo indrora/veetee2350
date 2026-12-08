@@ -66,13 +66,22 @@ CTS is plain F2 now. Proven on hw2: with the host's RTS low the board
 sent nothing for six seconds, and the held text arrived the moment RTS
 went high.
 
-The other half, the board telling the host to stop, is **not shown**.
-It needs the board's 8 KiB receive ring to fill, and the terminal eats
-115200 baud without trying, in SET-UP too. Three attempts to hold the
-main loop still (a video-mode trial ignores the line) saw the host's
-CTS never drop, but none of them is evidence either way: the bench
-was changing under the test, and the last one turned out to have run
-with the line back on USB.
+The other half, the board telling the host to stop, needs the board's
+8 KiB receive ring to fill, and the terminal eats 115200 baud without
+trying, in SET-UP too. So the automation HID got a new report,
+`AUTOMATION_HOLD_LINE` (`sendkeys.py 'line:hold' ... 'line:go'`): the
+main loop stops reading the line until told otherwise, and logs the
+UART's error counts at each change.
+
+Held for 12 seconds while the host sent 32 KiB with RTS/CTS on:
+
+    [line] held; 0 waiting; errors: 1 framing, 0 parity, 0 overrun
+    [line] released; 6146 waiting; errors: 1 framing, 0 parity, 0 overrun
+
+The send took 11.0 s where it takes 3.5 s unhindered: the host stopped
+at about 6 KiB, which is where RTS is raised, waited, and finished
+after the release. No overruns. (The one framing error was there
+before the test began.) The board's RTS works.
 
 SET-UP's flow control line also named the Waveshare header's pins on
 every board; the pins are in each port's own text now.
@@ -99,8 +108,6 @@ the banner was written, before enumeration: usually "no device".
 
 ## Not done
 
-- The board's RTS: seeing it stop a host. Wants a way to stall the
-  reader on purpose.
 - RTS/CTS on the Waveshare board, now that CTS can work there.
 - The Waveshare board: nothing since the board split has run there,
   and this changes its `machine` too.

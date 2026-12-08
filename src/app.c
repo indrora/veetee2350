@@ -1390,6 +1390,37 @@ poll_automation(void)
 #endif
 
 /*
+ * Has a script asked us not to read the line (AUTOMATION_HOLD_LINE,
+ * debug builds)? The bench's way to fill the receive buffer and watch
+ * RTS stop the host. Each change is logged with the UART's error
+ * counts: an overrun while held means the host wasn't stopped.
+ */
+static bool
+line_held(void)
+{
+#if VEETEE_DEBUG_BUILD
+	static bool was_held;
+
+	if (automation.hold_line != was_held) {
+		struct serial_errors errors;
+
+		was_held = automation.hold_line;
+		serial_errors(&errors);
+		usbio_printf("[line] %s; %u waiting; errors: %lu framing, "
+		    "%lu parity, %lu overrun\r\n",
+		    was_held ? "held" : "released",
+		    line_on_uart ? (unsigned)serial_available() : 0u,
+		    (unsigned long)errors.framing,
+		    (unsigned long)errors.parity,
+		    (unsigned long)errors.overrun);
+	}
+	return was_held;
+#else
+	return false;
+#endif
+}
+
+/*
  * Is BOOTSEL down: the real button, or (debug builds) the automation
  * HID's. `fresh` reads the HID's reports first, but only for BOOTSEL
  * (keys in them are dropped): for factory_reset's wait, where the main
@@ -1972,7 +2003,8 @@ app_poll(void)
 	/* Host output waits while the Configuration Error is showing, and
 	 * while a replay has the screen (it stays in the USB buffers). */
 	board_stage(STAGE_FEED_LINE);
-	if (!in_config_error && !in_trial && !replay_sd_active())
+	if (!in_config_error && !in_trial && !replay_sd_active() &&
+	    !line_held())
 		feed_line();
 	poll_trial();
 	/* On the UART, what a program sends the idle CDC port goes

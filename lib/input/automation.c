@@ -38,6 +38,9 @@ automation_report(struct automation *automation, const uint8_t *report,
 	case AUTOMATION_BOOTSEL:
 		automation->bootsel = report[1] != 0;
 		return 0;
+	case AUTOMATION_HOLD_LINE:
+		automation->hold_line = report[1] != 0;
+		return 0;
 	default:
 		return 0;
 	}

@@ -25,6 +25,11 @@
  *                          keys: text, "\x1b[1;5R" for Ctrl+F3 (keys.c)
  *     AUTOMATION_BOOTSEL   [3, down]  a BOOTSEL of its own, OR'd with
  *                          the real one: taps, holds, the factory reset
+ *     AUTOMATION_HOLD_LINE [5, held]  stop reading the communication line
+ *                          (nonzero) or read it again (0). The way to
+ *                          make the board's receive buffer fill on
+ *                          purpose, to see flow control stop a host:
+ *                          the terminal otherwise outruns any line
  *   IN (VeeTee to Mac)
  *     AUTOMATION_LOG       [4, n, then n bytes]  debug text, the stream
  *                          usbio_printf() writes ("[key] F3 -> set-up");
@@ -41,6 +46,7 @@ enum automation_report_type {
 	AUTOMATION_TYPE = 2,
 	AUTOMATION_BOOTSEL = 3,
 	AUTOMATION_LOG = 4,
+	AUTOMATION_HOLD_LINE = 5,
 };
 
 #endif /* AUTOMATION_HID_H */

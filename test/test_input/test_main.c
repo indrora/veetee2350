@@ -455,6 +455,14 @@ test_automation_bootsel(void)
 	TEST_ASSERT_TRUE(robot.bootsel);
 	robot_report(AUTOMATION_BOOTSEL, "\x00", 1, 5, events, 8);
 	TEST_ASSERT_FALSE(robot.bootsel);
+	/* Holding the line: a flag like BOOTSEL's, and no keys. */
+	TEST_ASSERT_FALSE(robot.hold_line);
+	TEST_ASSERT_EQUAL(0, robot_report(AUTOMATION_HOLD_LINE, "\x01", 1, 6,
+	    events, 8));
+	TEST_ASSERT_TRUE(robot.hold_line);
+	TEST_ASSERT_FALSE(robot.bootsel);
+	robot_report(AUTOMATION_HOLD_LINE, "\x00", 1, 7, events, 8);
+	TEST_ASSERT_FALSE(robot.hold_line);
 	TEST_ASSERT_EQUAL(0, robot_report(99, "\x01", 1, 10, events, 8));
 	TEST_ASSERT_EQUAL(0, automation_report(&robot, tiny, sizeof(tiny), 20,
 	    events, 8));

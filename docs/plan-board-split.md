@@ -410,8 +410,9 @@ buys (more Sixel pages, scrollback, colour depth).
   the board has. A list of numbers, not yet step 1b's
   `struct line_driver`. Both proven both ways at 115200 8N1. CTS was
   never an input on either board (wrong pin function since devlog
-  030): fixed, proven on hw2's RS-232. The board's RTS stopping a
-  host is not shown yet.
+  030): fixed, both directions proven on hw2's RS-232 (the
+  board's RTS with `sendkeys.py 'line:hold'`, a debug-build hold on
+  the line reader).
 - 2026-12-07, done as far as it goes (devlog 039): **the splash's
   three seconds.** EDID, USB host start and settings were already
   behind it; the card mount now is, and the splash waits up to 2 s

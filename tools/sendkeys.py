@@ -16,6 +16,9 @@ Steps run in order:
                   "key:ctrl+F3", "key:enter", "key:right", "key:shift+a"
     keys:TEXT     type TEXT key by key on the virtual USB keyboard
     b:down, b:up  BOOTSEL; "tap" is a short press, "hold:N" holds N seconds
+    line:hold, line:go  stop the VeeTee reading its line, and let it again
+                  (to fill its receive buffer: flow control tests). Ends
+                  with the script: "line:hold" "sleep:10" holds for 10 s
     l:TEXT        write TEXT (Python escapes) to the line port (--line)
     sleep:N       wait N seconds
     wait:REGEX[@SECONDS]  wait for a debug line matching REGEX (default 5 s)
@@ -56,6 +59,8 @@ def run(step, veetee, line_fd, echo):
         veetee.keys(decode(rest).decode("latin-1"))
     elif kind == "b":
         veetee.bootsel(rest == "down")
+    elif kind == "line":
+        veetee.hold_line(rest == "hold")
     elif kind == "tap":
         veetee.hold_bootsel(0.2)
     elif kind == "hold":
