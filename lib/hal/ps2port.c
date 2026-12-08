@@ -74,8 +74,18 @@ ps2port_start(unsigned clock_pin, unsigned data_pin)
 		pio_get_instance(machine.usbh.pio_rx),
 	};
 
-	program_words[0] = (uint16_t)pio_encode_wait_gpio(true, clock_pin);
-	program_words[1] = (uint16_t)pio_encode_wait_gpio(false, clock_pin);
+	/*
+	 * "wait gpio" counts from the bottom of the block's pin window,
+	 * not from GPIO 0: on a board whose port is on GPIO 32 and up,
+	 * PIO-USB moved both blocks' windows to GPIO 16-47 (PATCHES.md,
+	 * patch 7), and they stay moved while it is paused. Both blocks
+	 * have the same window, so one encoding serves either. The pin
+	 * setters further down take a GPIO number and do this themselves.
+	 */
+	unsigned clock_index = clock_pin - pio_get_gpio_base(candidates[0]);
+
+	program_words[0] = (uint16_t)pio_encode_wait_gpio(true, clock_index);
+	program_words[1] = (uint16_t)pio_encode_wait_gpio(false, clock_index);
 	program_words[2] = (uint16_t)pio_encode_in(pio_pins, 1);
 	clock_gpio = clock_pin;
 

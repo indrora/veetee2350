@@ -89,6 +89,11 @@ struct machine {
 		 */
 		uint8_t	 pio_tx;
 		uint8_t	 pio_rx;
+		/*
+		 * Enable of the port's VBUS switch, active high; -1: the
+		 * port is powered whenever the board is.
+		 */
+		int8_t	 vbus_en;
 	} usbh;
 
 	/*

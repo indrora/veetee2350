@@ -39,6 +39,7 @@ was learned.
 33. [The cheap keyboard that spoke PS/2: crash forensics, a PS/2 port on the USB pins, PIO-USB bounds, ghosts](033-cheap-keyboard.md)
 34. [A second board: the same firmware on the RP2350 Pi Console, with no picture yet](034-second-board.md)
 35. [First light on HSTX: a new video driver, three DMA channels, and red came out red](035-hstx-first-light.md)
+36. [A keyboard on the second board: PIO-USB learns about pins above 31](036-usb-host-hw2.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`

@@ -255,6 +255,18 @@ usbhost_init(usbhost_report_fn report, usbhost_event_fn event, void *ctx)
 	 */
 	irq_set_priority(hardware_alarm_get_irq_num(
 	    alarm_pool_hardware_alarm_num(pool)), PICO_HIGHEST_IRQ_PRIORITY);
+	/*
+	 * Power to the port, where the board can switch it. After the
+	 * host is up, so a device never sees VBUS with nobody listening.
+	 * (Today the switch's pull-up has had it on since reset anyway:
+	 * this only makes the pin's state ours. Turning it off and on, to
+	 * reset a wedged device, is for later.)
+	 */
+	if (machine.usbh.vbus_en >= 0) {
+		gpio_init((uint)machine.usbh.vbus_en);
+		gpio_put((uint)machine.usbh.vbus_en, true);
+		gpio_set_dir((uint)machine.usbh.vbus_en, GPIO_OUT);
+	}
 	running = true;
 	describe();
 	return true;

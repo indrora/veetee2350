@@ -40,6 +40,7 @@ const struct machine machine = {
 		 */
 		.pio_tx = 1,
 		.pio_rx = 2,
+		.vbus_en = -1,
 	},
 	.sd = {
 		/*

@@ -46,15 +46,20 @@ const struct machine machine = {
 	.usbh = {
 		/*
 		 * The USB-A socket. GPIO 32/33 are outside a PIO block's
-		 * default window (GPIO 0-31): the blocks need their GPIO
-		 * base at 16, which our Pico-PIO-USB can't do yet, so this
-		 * board's builds leave the host port off (platformio.ini).
+		 * default window (GPIO 0-31): Pico-PIO-USB moves both of
+		 * its blocks' windows to GPIO 16-47 for it
+		 * (lib/pico_pio_usb/PATCHES.md, patch 7).
 		 * PIO 1 and 2 as on the Waveshare board, leaving PIO 0 for
 		 * the PS/2 port.
 		 */
 		.dp = RP2350_PI_CONSOLE_USBH_DP_PIN,
 		.pio_tx = 1,
 		.pio_rx = 2,
+		/*
+		 * SY6280 switch, ~0.68 A limit. Pulled up on the board, so
+		 * the port has power from reset; usbhost.c drives it anyway.
+		 */
+		.vbus_en = RP2350_PI_CONSOLE_USBH_VBUS_EN_PIN,
 	},
 	.sd = {
 		/* The slot's CLK, CMD, D0 and D3: all four reach SPI1. */

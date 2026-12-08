@@ -366,3 +366,16 @@ buys (more Sixel pages, scrollback, colour depth).
   Stage B (a run planner) has no case yet at these numbers. The
   concurrency audit for rendering on core 1 wasn't needed: core 0 still
   renders.
+- 2026-12-07: **phase 4, first half: a USB keyboard on hw2** (devlog
+  036). PIO-USB patch 7 (GPIO base 16 for a port on GPIO 32 and up,
+  64-bit pin masks); `usbh.vbus_en` in `struct machine`, driven high
+  after host init; `ps2port.c` encodes `wait gpio` relative to the
+  block's base (untried). One low-speed keyboard, keys reach the
+  terminal. With the host running: render 2785 avg / 6544 max of 8000
+  cycles a line (the SOF interrupt), no starved lines. Owed: a hub, a
+  full-speed device, replugging, and all of it on the Waveshare board.
+- 2026-12-07, decided: **EDID before more modes.** Read the monitor's
+  EDID over DDC (GPIO 8/9) and take its safe timings first, then decide
+  which video modes to offer from that; the other six modes aren't
+  tested on HSTX by hand before then. So the parser (pure, in `lib/`,
+  host-tested) moves ahead of the rest of phase 5.

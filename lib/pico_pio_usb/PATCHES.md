@@ -78,3 +78,28 @@ watchdog). Both seen, devlog 033. Now:
   against `ep->size`: EP0's isn't kept in step with what enumeration
   learns, and that check failed every full-speed device's descriptors.
 - `VEETEE_RX_BOUNDS=0` builds the upstream behaviour, for A/B tests.
+
+## 7. Pins above GPIO 31 (`src/pio_usb.c`, `src/pio_usb_host.c`, `src/usb_tx.pio[.h]`, `src/usb_rx.pio[.h]`)
+
+For the RP2350 Pi Console, whose host port is on GPIO 32/33. A PIO block
+on the RP2350B reaches 32 of the 48 GPIOs: 0-31, or 16-47 once
+`pio_set_gpio_base(pio, 16)` has been called. Upstream 0.5.2 does neither
+half of what that needs:
+
+- `apply_config` now moves both blocks' windows to 16-47 when D- (D+ + 1)
+  is GPIO 32 or higher, before any program is loaded. Upstream `main`
+  does the same from 0.6.0 on, tested as "highest pin > 32", which is
+  wrong for a port on GPIO 31/32; ours is `>= 32`. A port that straddles
+  like that still can't work with D+ below 16, and nothing checks.
+- every `pio_sm_set_pins_with_mask` / `pio_sm_set_pindirs_with_mask`
+  built its mask as `0b11 << pin_dp`: undefined for pin 32 in 32 bits,
+  and the SDK documents those calls as "only for pins < 32". They are
+  now the `...64` calls with `ull` masks, which subtract the block's
+  base themselves. The debug-pin ones too, though we don't use them.
+
+The other pin calls (`pio_sm_set_out_pins`, `sm_config_set_jmp_pin`,
+`pio_gpio_init`, ...) take GPIO numbers and already honour the base.
+Both `.pio` sources and their generated `.pio.h` were edited by hand,
+identically. Nothing changes for a port below GPIO 32 (the Waveshare
+board, GPIO 28/29). Bumping to upstream instead was weighed and dropped:
+0.6.0 also went to a single PIO block, which undoes patch 3.

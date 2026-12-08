@@ -195,7 +195,7 @@ static inline pio_sm_config usb_tx_ls_program_get_default_config(uint offset) {
   }
   static inline void usb_tx_fs_program_init(PIO pio, uint sm, uint offset,
                                          uint pin_dp) {
-    pio_sm_set_pins_with_mask(pio, sm, (0b01 << pin_dp), (0b11 << pin_dp));
+    pio_sm_set_pins_with_mask64(pio, sm, (0b01ull << pin_dp), (0b11ull << pin_dp));
     gpio_pull_down(pin_dp);
     gpio_pull_down(pin_dp + 1); // dm
     pio_gpio_init(pio, pin_dp);
@@ -214,7 +214,7 @@ static inline pio_sm_config usb_tx_ls_program_get_default_config(uint offset) {
   }
   static inline void usb_tx_ls_program_init(PIO pio, uint sm, uint offset,
                                          uint pin_dp) {
-    pio_sm_set_pins_with_mask(pio, sm, (0b10 << pin_dp), (0b11 << pin_dp));
+    pio_sm_set_pins_with_mask64(pio, sm, (0b10ull << pin_dp), (0b11ull << pin_dp));
     gpio_pull_down(pin_dp);
     gpio_pull_down(pin_dp + 1); // dm
     pio_gpio_init(pio, pin_dp);

@@ -300,6 +300,12 @@ static void apply_config(pio_port_t *pp, const pio_usb_configuration_t *c,
   pp->pio_usb_rx = pio_get_instance(c->pio_rx_num);
   pp->sm_rx = c->sm_rx;
   pp->sm_eop = c->sm_eop;
+  // VeeTee patch 7: a PIO block sees 32 GPIOs, 0-31 unless told 16-47.
+  // Before any program is loaded: the SDK refuses to move it after.
+  if (c->pin_dp + 1 >= 32) {
+    pio_set_gpio_base(pp->pio_usb_tx, 16);
+    pio_set_gpio_base(pp->pio_usb_rx, 16);
+  }
   port->pin_dp = c->pin_dp;
   port->pin_dm = c->pin_dp + 1;
 
@@ -493,8 +499,8 @@ int pio_usb_host_add_port(uint8_t pin_dp) {
       pio_gpio_init(pio_port[0].pio_usb_tx, pin_dp + 1);
       gpio_set_inover(pin_dp, GPIO_OVERRIDE_INVERT);
       gpio_set_inover(pin_dp + 1, GPIO_OVERRIDE_INVERT);
-      pio_sm_set_pindirs_with_mask(pio_port[0].pio_usb_tx, pio_port[0].sm_tx, 0,
-                                   (0b11 << pin_dp));
+      pio_sm_set_pindirs_with_mask64(pio_port[0].pio_usb_tx, pio_port[0].sm_tx, 0,
+                                   (0b11ull << pin_dp));
       port_pin_drive_setting(root);
       root->initialized = true;
 
