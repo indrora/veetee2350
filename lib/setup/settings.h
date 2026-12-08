@@ -14,12 +14,13 @@
 #include <stdint.h>
 
 #define SETTINGS_MAGIC		0x45455456u	/* "VTEE" little-endian */
-#define SETTINGS_VERSION	15	/* 2 resolution, 3 size, 4 emulation, 5 sixel,
+#define SETTINGS_VERSION	16	/* 2 resolution, 3 size, 4 emulation, 5 sixel,
 				   6 card fonts and schemes, 7 screenshots,
 				   8 printer, 9 sixel depth, 10 hotkeys,
 				   status line, capture, 11 profiler bar,
 				   12 replay newlines, 13 serial line,
-				   14 monitor modes, 15 their ids moved */
+				   14 monitor modes, 15 their ids moved,
+				   16 overclocked ones */
 /*
  * Oldest record settings_upgrade() can read: from version 9 on, fields
  * were only ever appended (just before `crc`), so an older record is a
@@ -225,6 +226,8 @@ struct settings {
 	 */
 	uint16_t	monitor_width;
 	uint16_t	monitor_height;
+	uint8_t		monitor_overclock;	/* 1: the slot's timing
+						   overclocks (videomode.h) */
 	uint32_t	crc;
 };
 

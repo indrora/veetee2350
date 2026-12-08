@@ -61,6 +61,16 @@ static const struct video_timing fixed_timing[VIDEO_MODE_FIXED_COUNT] = {
 	    true, false, 372'000},
 	[VIDEO_MODE_1280x800] = {48, 32, 80, 1280, 3, 6, 6, 800,
 	    true, false, 372'000},
+	/*
+	 * Overclocked. 1024x576's is the generator's: what the size needs
+	 * for a true 60 Hz. 1024x768's is not: the generator would take
+	 * all 480 MHz for 52 Hz, and this is a round 50 (49.97) at 468,
+	 * a rate monitors know, with the back porch padded to get it.
+	 */
+	[VIDEO_MODE_1024x576_60] = {48, 32, 80, 1024, 3, 5, 24, 576,
+	    true, false, 432'000},
+	[VIDEO_MODE_1024x768_50] = {48, 32, 80, 1024, 3, 4, 16, 768,
+	    true, false, 468'000},
 };
 
 /*
@@ -99,6 +109,14 @@ bool
 videomode_fit(unsigned width, unsigned height, unsigned max_refresh,
     struct video_timing *timing, unsigned *refresh_hz)
 {
+	return videomode_fit_clock(width, height, max_refresh,
+	    VIDEOMODE_MAX_BIT_KHZ, timing, refresh_hz);
+}
+
+bool
+videomode_fit_clock(unsigned width, unsigned height, unsigned max_refresh,
+    uint32_t max_bit_khz, struct video_timing *timing, unsigned *refresh_hz)
+{
 	/* Even widths only: the renderer draws two pixels at a time. */
 	if (width < 320 || width > VIDEO_MAX_WIDTH || (width & 1u) != 0 ||
 	    height < 200 || height > VIDEO_MAX_HEIGHT || max_refresh == 0)
@@ -120,7 +138,7 @@ videomode_fit(unsigned width, unsigned height, unsigned max_refresh,
 	 * second by far more).
 	 */
 	for (uint32_t khz = VIDEOMODE_MIN_BIT_KHZ;
-	    khz <= VIDEOMODE_MAX_BIT_KHZ; khz += VIDEOMODE_STEP_BIT_KHZ) {
+	    khz <= max_bit_khz; khz += VIDEOMODE_STEP_BIT_KHZ) {
 		const uint64_t pixel_hz = (uint64_t)khz * 100u;
 		/* Lines in 460 us, rounded up as CVT does (floor + 1). */
 		unsigned blank = (unsigned)(pixel_hz * RB_V_BLANK_US /
@@ -185,7 +203,16 @@ video_mode_timing(unsigned id)
 }
 
 bool
-video_mode_define(unsigned id, unsigned width, unsigned height)
+video_mode_overclocked(unsigned id)
+{
+	const struct video_timing *timing = video_mode_timing(id);
+
+	return timing != nullptr && video_timing_overclocked(timing);
+}
+
+bool
+video_mode_define(unsigned id, unsigned width, unsigned height,
+    bool overclock)
 {
 	if (!video_mode_is_monitor(id))
 		return false;
@@ -193,11 +220,14 @@ video_mode_define(unsigned id, unsigned width, unsigned height)
 	unsigned refresh;
 
 	memset(slot, 0, sizeof(*slot));
-	if (!videomode_fit(width, height, VIDEOMODE_MAX_REFRESH,
+	if (!videomode_fit_clock(width, height, VIDEOMODE_MAX_REFRESH,
+	    overclock ? VIDEOMODE_OVERCLOCK_BIT_KHZ : VIDEOMODE_MAX_BIT_KHZ,
 	    &slot->timing, &refresh))
 		return false;
-	snprintf(slot->name, sizeof(slot->name), "%ux%u @ %u Hz (monitor)",
-	    width, height, refresh);
+	snprintf(slot->name, sizeof(slot->name), "%ux%u @ %u Hz (%s)",
+	    width, height, refresh,
+	    video_timing_overclocked(&slot->timing) ? "overclock" :
+	    "monitor");
 	slot->mode = (struct video_mode){slot->name, (uint16_t)width,
 	    (uint16_t)height, (uint8_t)refresh};
 	return true;
@@ -259,9 +289,10 @@ video_modes_from_edid(const struct edid_info *info, int pinned)
 			break;
 		/* A size we can't do, or can only do out of the monitor's
 		 * range, leaves the slot for the next one. */
-		if (!video_mode_define(next, listed->width, listed->height))
-			continue;
-		if (in_range(info, next))
+		if ((video_mode_define(next, listed->width, listed->height,
+		    false) && in_range(info, next)) ||
+		    (video_mode_define(next, listed->width, listed->height,
+		    true) && in_range(info, next)))
 			next++;
 		else
 			memset(&slots[next - VIDEO_MODE_MONITOR_0], 0,
@@ -286,8 +317,9 @@ videomode_reach(const struct edid_info *info, const struct edid_mode *listed,
 	/* A monitor listing 1080p at 30 Hz takes 30, whatever its range. */
 	if (listed->refresh_hz != 0 && listed->refresh_hz < wanted)
 		wanted = listed->refresh_hz;
-	if (!videomode_fit(listed->width, listed->height,
-	    VIDEOMODE_MAX_REFRESH, &timing, best_hz)) {
+	if (!videomode_fit_clock(listed->width, listed->height,
+	    VIDEOMODE_MAX_REFRESH, VIDEOMODE_OVERCLOCK_BIT_KHZ, &timing,
+	    best_hz)) {
 		*best_hz = 0;
 		return VIDEOMODE_REACH_TOO_SLOW;
 	}

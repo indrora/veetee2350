@@ -216,34 +216,62 @@ test_range_limits(void)
 {
 	struct edid_info info;
 
-	/* 30 Hz and up: 1280x1024 @ 25 and 1280x960 @ 27 go. */
+	/*
+	 * 30 Hz and up: 1280x1024 @ 25 and 1280x960 @ 27 are out at the
+	 * ordinary clock, and come back overclocked (32 and 34 Hz).
+	 */
 	bench_monitor(&info);
 	info.min_v_hz = 30;
 	video_modes_from_edid(&info, -1);
 	TEST_ASSERT_EQUAL(640, video_mode(VIDEO_MODE_MONITOR_0)->height);
+	TEST_ASSERT_FALSE(video_mode_overclocked(VIDEO_MODE_MONITOR_0));
+	TEST_ASSERT_EQUAL(864, video_mode(VIDEO_MODE_MONITOR_0 + 1)->height);
+	TEST_ASSERT_FALSE(video_mode_overclocked(VIDEO_MODE_MONITOR_0 + 1));
+	TEST_ASSERT_EQUAL(1280, video_mode(VIDEO_MODE_MONITOR_0 + 2)->width);
+	TEST_ASSERT_TRUE(video_mode_overclocked(VIDEO_MODE_MONITOR_0 + 2));
+	TEST_ASSERT_TRUE(video_mode(VIDEO_MODE_MONITOR_0 + 2)->refresh_hz >=
+	    30);
+	/* 36 Hz and up: past what 480 MHz gives them. Gone. */
+	info.min_v_hz = 36;
+	video_modes_from_edid(&info, -1);
 	TEST_ASSERT_EQUAL(864, video_mode(VIDEO_MODE_MONITOR_0 + 1)->height);
 	TEST_ASSERT_EQUAL(0, video_mode(VIDEO_MODE_MONITOR_0 + 2)->width);
 
-	/* Lines a second too: 1152x864 runs at 28.4 kHz, 1024x640 at
-	 * 31.4, which a floor of 31 kHz lets through and 32 does not. */
+	/*
+	 * Lines a second too: 1152x864 runs at 28.4 kHz, 1024x640 at
+	 * 31.4. A floor of 31 kHz lets the second through as it is and
+	 * the first only overclocked (36.6 kHz); a floor of 32, neither
+	 * as it is.
+	 */
+	info.min_v_hz = 30;
 	info.min_h_khz = 31;
 	video_modes_from_edid(&info, -1);
 	TEST_ASSERT_EQUAL(640, video_mode(VIDEO_MODE_MONITOR_0)->height);
-	TEST_ASSERT_EQUAL(0, video_mode(VIDEO_MODE_MONITOR_0 + 1)->width);
+	TEST_ASSERT_FALSE(video_mode_overclocked(VIDEO_MODE_MONITOR_0));
+	TEST_ASSERT_EQUAL(864, video_mode(VIDEO_MODE_MONITOR_0 + 1)->height);
+	TEST_ASSERT_TRUE(video_mode_overclocked(VIDEO_MODE_MONITOR_0 + 1));
 	info.min_h_khz = 32;
+	video_modes_from_edid(&info, -1);
+	TEST_ASSERT_EQUAL(640, video_mode(VIDEO_MODE_MONITOR_0)->height);
+	TEST_ASSERT_TRUE(video_mode_overclocked(VIDEO_MODE_MONITOR_0));
+	/* And a floor no clock of ours reaches leaves nothing. */
+	info.min_h_khz = 45;
 	video_modes_from_edid(&info, -1);
 	TEST_ASSERT_EQUAL(0, video_mode(VIDEO_MODE_MONITOR_0)->width);
 
-	/* No limits given: 50 Hz or more, which none of these reach... */
+	/* No limits given: 50 Hz or more, which only 1024x640 reaches,
+	 * overclocked... */
 	bench_monitor(&info);
 	info.has_range = false;
 	video_modes_from_edid(&info, -1);
-	TEST_ASSERT_EQUAL(0, video_mode(VIDEO_MODE_MONITOR_0)->width);
-	/* ...but a size that makes 60 Hz does. */
+	TEST_ASSERT_EQUAL(640, video_mode(VIDEO_MODE_MONITOR_0)->height);
+	TEST_ASSERT_TRUE(video_mode_overclocked(VIDEO_MODE_MONITOR_0));
+	TEST_ASSERT_EQUAL(0, video_mode(VIDEO_MODE_MONITOR_0 + 1)->width);
+	/* ...and a size that makes 60 Hz as it is. */
 	add_mode(&info, 848, 480, 60, false);
 	video_modes_from_edid(&info, -1);
 	TEST_ASSERT_EQUAL_STRING("848x480 @ 60 Hz (monitor)",
-	    video_mode(VIDEO_MODE_MONITOR_0)->name);
+	    video_mode(VIDEO_MODE_MONITOR_0 + 1)->name);
 
 	memset(&info, 0, sizeof(info));
 	video_modes_from_edid(&info, -1);
@@ -267,18 +295,24 @@ test_fixed_timings(void)
 		TEST_ASSERT_UINT_WITHIN(1000, video_mode(id)->refresh_hz *
 		    1000u, millihertz(timing));
 		TEST_ASSERT_TRUE(timing->bit_clk_khz <=
-		    VIDEOMODE_MAX_BIT_KHZ);
+		    VIDEOMODE_OVERCLOCK_BIT_KHZ);
+		/* Overclocked exactly when its name owns up to it. */
+		TEST_ASSERT_EQUAL(strstr(video_mode(id)->name,
+		    "(overclock)") != nullptr, video_mode_overclocked(id));
 	}
-	/* These four are the generator's own, and named by its rate. */
+	/* These are the generator's own, and named by its rate. */
 	static const uint8_t generated[] = {VIDEO_MODE_800x600,
-	    VIDEO_MODE_854x480, VIDEO_MODE_1024x576, VIDEO_MODE_1280x800};
+	    VIDEO_MODE_854x480, VIDEO_MODE_1024x576, VIDEO_MODE_1280x800,
+	    VIDEO_MODE_1024x576_60};
 	for (unsigned i = 0; i < sizeof(generated); i++) {
 		const struct video_mode *mode = video_mode(generated[i]);
 		const struct video_timing *timing =
 		    video_mode_timing(generated[i]);
 
 		memset(&made, 0, sizeof(made));
-		TEST_ASSERT_TRUE(videomode_fit(mode->width, mode->height, 60,
+		TEST_ASSERT_TRUE(videomode_fit_clock(mode->width,
+		    mode->height, 60, video_mode_overclocked(generated[i]) ?
+		    VIDEOMODE_OVERCLOCK_BIT_KHZ : VIDEOMODE_MAX_BIT_KHZ,
 		    &made, &refresh));
 		TEST_ASSERT_EQUAL(mode->refresh_hz, refresh);
 		TEST_ASSERT_EQUAL(made.bit_clk_khz, timing->bit_clk_khz);
@@ -307,24 +341,91 @@ test_reach(void)
 	TEST_ASSERT_EQUAL(60, best);
 	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_TOO_SLOW,
 	    videomode_reach(&info, &info.modes[3], &best));	/* 1024x768 */
-	TEST_ASSERT_EQUAL(40, best);
+	TEST_ASSERT_EQUAL(52, best);	/* at 480 MHz, overclocked */
 	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_INTERLACED,
 	    videomode_reach(&info, &info.modes[9], &best));
-	/* Listed at 30 Hz: 40 will do, whatever the range's floor. */
+	/* Listed at 30 Hz: ours will do, whatever the range's floor. */
 	info.modes[3].refresh_hz = 30;
 	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_YES,
 	    videomode_reach(&info, &info.modes[3], &best));
-	/* No range given: 50 Hz is assumed, and 40 is short of it. */
+	/* No range given: 50 Hz is assumed, which 52 overclocked makes
+	 * and 1280x1024's 32 does not. */
 	info.modes[3].refresh_hz = 60;
 	info.has_range = false;
-	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_TOO_SLOW,
+	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_YES,
 	    videomode_reach(&info, &info.modes[3], &best));
+	struct edid_mode sxga = {.width = 1280, .height = 1024,
+	    .refresh_hz = 60};
+	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_TOO_SLOW,
+	    videomode_reach(&info, &sxga, &best));
+	TEST_ASSERT_EQUAL(32, best);
 }
 
 /*
  * A slot defined before the EDID was read (the saved mode) stays where
  * it is, and its size is not given a second slot.
  */
+/*
+ * Overclocking: a higher clock ceiling for the same generator, used
+ * only where the ordinary one falls short of the monitor's range.
+ */
+static void
+test_overclock(void)
+{
+	struct video_timing timing;
+	struct edid_info info;
+	unsigned refresh;
+
+	/* 1024x576 gets 51 Hz from 372 MHz, and 60 from 432. */
+	TEST_ASSERT_TRUE(videomode_fit(1024, 576, 60, &timing, &refresh));
+	TEST_ASSERT_FALSE(video_timing_overclocked(&timing));
+	TEST_ASSERT_TRUE(refresh < 60);
+	TEST_ASSERT_TRUE(videomode_fit_clock(1024, 576, 60,
+	    VIDEOMODE_OVERCLOCK_BIT_KHZ, &timing, &refresh));
+	TEST_ASSERT_EQUAL(60, refresh);
+	TEST_ASSERT_EQUAL(432'000, timing.bit_clk_khz);
+	TEST_ASSERT_TRUE(video_timing_overclocked(&timing));
+	/* A size the ordinary clock does at 60 is never overclocked. */
+	TEST_ASSERT_TRUE(videomode_fit_clock(800, 600, 60,
+	    VIDEOMODE_OVERCLOCK_BIT_KHZ, &timing, &refresh));
+	TEST_ASSERT_FALSE(video_timing_overclocked(&timing));
+	TEST_ASSERT_FALSE(video_mode_overclocked(VIDEO_MODE_800x600));
+	TEST_ASSERT_TRUE(video_mode_overclocked(VIDEO_MODE_1024x768_50));
+
+	/* A monitor that takes 24 Hz and up gets 1024x640 as it was. */
+	bench_monitor(&info);
+	info.mode_count = 0;
+	info.modes[info.mode_count++] = (struct edid_mode){
+		.width = 1024, .height = 640, .refresh_hz = 60};
+	video_modes_from_edid(&info, -1);
+	TEST_ASSERT_EQUAL(1024, video_mode(VIDEO_MODE_MONITOR_0)->width);
+	TEST_ASSERT_FALSE(video_mode_overclocked(VIDEO_MODE_MONITOR_0));
+	/* One that wants 56 gets it overclocked, and named so. */
+	info.min_v_hz = 56;
+	info.max_v_hz = 61;
+	video_modes_from_edid(&info, -1);
+	TEST_ASSERT_EQUAL(1024, video_mode(VIDEO_MODE_MONITOR_0)->width);
+	TEST_ASSERT_TRUE(video_mode_overclocked(VIDEO_MODE_MONITOR_0));
+	TEST_ASSERT_EQUAL(60, video_mode(VIDEO_MODE_MONITOR_0)->refresh_hz);
+	TEST_ASSERT_NOT_NULL(strstr(video_mode(VIDEO_MODE_MONITOR_0)->name,
+	    "(overclock)"));
+	/* And what even 480 MHz can't bring into range, not at all. */
+	info.modes[0] = (struct edid_mode){.width = 1280, .height = 1024,
+	    .refresh_hz = 60};
+	video_modes_from_edid(&info, -1);
+	TEST_ASSERT_EQUAL(0, video_mode(VIDEO_MODE_MONITOR_0)->width);
+	/* A slot defined without leave to overclock doesn't. */
+	TEST_ASSERT_TRUE(video_mode_define(VIDEO_MODE_MONITOR_0, 1024, 640,
+	    false));
+	TEST_ASSERT_FALSE(video_mode_overclocked(VIDEO_MODE_MONITOR_0));
+	TEST_ASSERT_TRUE(video_mode_define(VIDEO_MODE_MONITOR_0, 1024, 640,
+	    true));
+	TEST_ASSERT_TRUE(video_mode_overclocked(VIDEO_MODE_MONITOR_0));
+
+	info.mode_count = 0;
+	video_modes_from_edid(&info, -1);
+}
+
 static void
 test_pinned_slot(void)
 {
@@ -333,7 +434,7 @@ test_pinned_slot(void)
 
 	memset(&info, 0, sizeof(info));
 	video_modes_from_edid(&info, -1);
-	TEST_ASSERT_TRUE(video_mode_define(pinned, 1280, 1024));
+	TEST_ASSERT_TRUE(video_mode_define(pinned, 1280, 1024, false));
 	bench_monitor(&info);
 	video_modes_from_edid(&info, (int)pinned);
 	TEST_ASSERT_EQUAL(640, video_mode(VIDEO_MODE_MONITOR_0)->height);
@@ -347,9 +448,9 @@ test_pinned_slot(void)
 	TEST_ASSERT_EQUAL(864, video_mode(VIDEO_MODE_MONITOR_0 + 2)->height);
 
 	/* A size nothing fits empties the slot; a fixed id is refused. */
-	TEST_ASSERT_FALSE(video_mode_define(pinned, 1920, 1080));
+	TEST_ASSERT_FALSE(video_mode_define(pinned, 1920, 1080, false));
 	TEST_ASSERT_EQUAL(0, video_mode(pinned)->width);
-	TEST_ASSERT_FALSE(video_mode_define(VIDEO_MODE_640x480, 800, 600));
+	TEST_ASSERT_FALSE(video_mode_define(VIDEO_MODE_640x480, 800, 600, false));
 	memset(&info, 0, sizeof(info));
 	video_modes_from_edid(&info, -1);
 }
@@ -367,6 +468,7 @@ main(void)
 	RUN_TEST(test_fixed_timings);
 	RUN_TEST(test_reach);
 	RUN_TEST(test_range_limits);
+	RUN_TEST(test_overclock);
 	RUN_TEST(test_pinned_slot);
 	return UNITY_END();
 }

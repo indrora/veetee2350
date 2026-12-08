@@ -120,6 +120,61 @@ board_last_crash(struct board_crash *out)
 	return last_crash.kind != BOARD_CRASH_NONE;
 }
 
+/*
+ * The self-test (board.h). The arithmetic's answer was worked out on
+ * another machine (the same loop, compiled for the host): it is not
+ * something this chip told us about itself. The seed is volatile so
+ * the compiler can't do the sum for us.
+ */
+#define SELFTEST_ROUNDS		50000u
+#define SELFTEST_ANSWER		0x7d0310fbu
+#define SELFTEST_RAM_WORDS	256u
+#define SELFTEST_FLASH_WORDS	4096u	/* 16 KiB: the image is far bigger */
+
+static uint32_t selftest_flash_reference;
+
+/* Through the uncached alias: every word comes over the QSPI bus. */
+static uint32_t
+selftest_flash_sum(void)
+{
+	const volatile uint32_t *word =
+	    (const volatile uint32_t *)XIP_NOCACHE_NOALLOC_BASE;
+	uint32_t hash = 0x811c9dc5u;
+
+	for (uint32_t i = 0; i < SELFTEST_FLASH_WORDS; i++)
+		hash = ((hash << 5) | (hash >> 27)) ^ word[i];
+	return hash;
+}
+
+bool
+board_selftest(void)
+{
+	static volatile uint32_t seed = 0x12345678u;
+	static volatile uint32_t ram[SELFTEST_RAM_WORDS];
+	uint32_t value = seed;
+
+	for (uint32_t i = 0; i < SELFTEST_ROUNDS; i++) {
+		value = value * 1664525u + 1013904223u;
+		value ^= value >> 13;
+		value += value / ((i & 7u) + 3u);
+	}
+	if (value != SELFTEST_ANSWER)
+		return false;
+	for (uint32_t i = 0; i < SELFTEST_RAM_WORDS; i++)
+		ram[i] = (i * 0x9e3779b9u) ^ value;
+	for (uint32_t i = 0; i < SELFTEST_RAM_WORDS; i++)
+		if (ram[i] != ((i * 0x9e3779b9u) ^ value))
+			return false;
+	return selftest_flash_sum() == selftest_flash_reference;
+}
+
+void
+board_watchdog_alert(bool on)
+{
+	/* Enabling again reloads the counter with the new time. */
+	watchdog_enable(on ? BOARD_ALERT_MS : WATCHDOG_MS, true);
+}
+
 unsigned
 board_boot_begin(void)
 {
@@ -155,6 +210,8 @@ board_boot_begin(void)
 	watchdog_hw->scratch[1] = crashes;
 	watchdog_hw->scratch[4] = 0;
 	watchdog_enable(WATCHDOG_MS, true);
+	/* While the clock is still the one the chip booted on. */
+	selftest_flash_reference = selftest_flash_sum();
 	return crashes;
 }
 

@@ -347,7 +347,42 @@ dismiss_config_error(void)
  * Which modes are tried: all the monitor didn't list, i.e. all of them
  * when it gave no EDID, except 640x480 @ 60, which every DVI and HDMI
  * sink must take and which is where a factory reset lands anyway.
+ *
+ * And every overclocked mode (videomode.h), listed or not, because
+ * there the question is not the monitor but the chip: this one may not
+ * run at 432 MHz, or may today and not on a warm afternoon. Such a
+ * trial is on high alert (trial_alert below):
+ *
+ *   - the watchdog bites after 3 s without a feed, not 8
+ *     (board_watchdog_alert), around the clock change itself and for
+ *     as long as the question is up;
+ *   - the chip tests itself (trial_selftest: arithmetic, RAM, flash
+ *     and, where there is some, PSRAM) straight after the clock change,
+ *     twice a second while the question is up, and once more before
+ *     Enter is allowed to write the mode to flash.
+ *
+ * A failed test restarts at once; a lock-up or a HardFault ends in the
+ * watchdog. Either way that is the old mode, and nobody had to see the
+ * screen or find a key. A chip that passes all this and keeps the mode
+ * still has the crash guard behind it: CRASHES_MAX bad boots in a row
+ * run on factory defaults.
  */
+#define TRIAL_SELFTEST_MS	500
+#define TRIAL_COLDMEM_BYTES	(64u * 1024u)
+
+static bool trial_alert;	/* this trial's mode overclocks */
+
+static bool
+trial_selftest(void)
+{
+	bool good = board_selftest();
+
+	if (good && coldmem_size() > 0)
+		good = coldmem_test(TRIAL_COLDMEM_BYTES, nullptr) == 0;
+	if (!good && VEETEE_DEBUG_BUILD)
+		usbio_printf("[trial] self-test failed\r\n");
+	return good;
+}
 static uint32_t
 trial_modes(void)
 {
@@ -356,8 +391,9 @@ trial_modes(void)
 	for (unsigned id = 0; id < VIDEO_MODE_COUNT; id++) {
 		const struct video_mode *mode = video_mode(id);
 		/* (An empty monitor slot is never offered: no matter.) */
-		if (id != VIDEO_MODE_640x480 && !edid_lists_mode(&monitor,
-		    mode->width, mode->height, mode->refresh_hz))
+		if (id != VIDEO_MODE_640x480 && (!edid_lists_mode(&monitor,
+		    mode->width, mode->height, mode->refresh_hz) ||
+		    video_mode_overclocked(id)))
 			modes |= 1u << id;
 	}
 	return modes;
@@ -389,19 +425,32 @@ range_modes(void)
 static void
 show_trial(void)
 {
-	char text[512];
+	char text[640];
+	char why[2][72] = {"The monitor doesn't list this mode, so it is on "
+	    "trial.", ""};
+	const struct video_timing *timing =
+	    video_mode_timing(running_resolution);
+
+	if (trial_alert && timing != nullptr) {
+		snprintf(why[0], sizeof(why[0]), "This mode overclocks the "
+		    "chip (%u MHz), so it is on trial.",
+		    (unsigned)(timing->bit_clk_khz / 1000u));
+		snprintf(why[1], sizeof(why[1]), "If the chip can't hold "
+		    "it, it goes back by itself.");
+	}
 	int len = snprintf(text, sizeof(text),
 	    "\x1b[?25l\x1b[0;1;97;44m\x1b[2J\x1b[H\r\n"
 	    "\x1b#3  New video mode\r\n"
 	    "\x1b#4  New video mode\r\n\x1b[22m\r\n"
 	    "  %s\r\n"
-	    "  The monitor doesn't list this mode, so it is on trial.\r\n"
+	    "  %s\r\n"
+	    "  %s\r\n"
 	    "\r\n"
 	    "  \x1b[1mPress Enter to keep it.\x1b[22m\r\n"
 	    "\r\n"
 	    "  Any other key, or no key, goes back to\r\n"
 	    "  %s.\r\n",
-	    video_mode(running_resolution)->name,
+	    video_mode(running_resolution)->name, why[0], why[1],
 	    video_mode(trial_previous)->name);
 
 	term_feed(&term, (const uint8_t *)text, (size_t)len);
@@ -415,6 +464,9 @@ end_trial(bool keep)
 	if (VEETEE_DEBUG_BUILD)
 		usbio_printf("[trial] %s %s\r\n", keep ? "kept" : "left",
 		    video_mode(running_resolution)->name);
+	/* One more look at the chip before the mode is made to last. */
+	if (keep && trial_alert && !trial_selftest())
+		keep = false;
 	if (keep) {
 		/* settings is what flash holds, but for the mode. */
 		settings_seal(&settings);
@@ -423,6 +475,10 @@ end_trial(bool keep)
 	if (!keep)
 		board_reboot();		/* flash never heard of it */
 	in_trial = false;
+	if (trial_alert) {
+		trial_alert = false;
+		board_watchdog_alert(false);
+	}
 	term_feed(&term, (const uint8_t *)clear, sizeof(clear) - 1);
 	show_config_problems();		/* if any were waiting behind us */
 }
@@ -430,18 +486,27 @@ end_trial(bool keep)
 static void
 poll_trial(void)
 {
-	static uint32_t shown;
-
-	if (!in_trial || splash_up)
-		return;
+	static uint32_t shown, tested;
 	uint32_t now = now_ms();
+
+	if (!in_trial)
+		return;
+	/* The splash doesn't excuse the chip. */
+	if (trial_alert && now - tested >= TRIAL_SELFTEST_MS) {
+		tested = now;
+		if (!trial_selftest())
+			board_reboot();
+		board_watchdog_feed();
+	}
+	if (splash_up)
+		return;
 	if ((int32_t)(trial_until - now) <= 0)
 		end_trial(false);
 	uint32_t seconds = (trial_until - now + 999) / 1000;
 	if (seconds != shown) {
 		char text[48];
 		int len = snprintf(text, sizeof(text),
-		    "\x1b[13;3HGoing back in %2lu s ", (unsigned long)seconds);
+		    "\x1b[14;3HGoing back in %2lu s ", (unsigned long)seconds);
 		term_feed(&term, (const uint8_t *)text, (size_t)len);
 		shown = seconds;
 	}
@@ -668,14 +733,14 @@ read_monitor(void)
 
 /*
  * The monitor in words, for SET-UP's Display page (setup_set_monitor):
- * who it is and every mode its EDID lists, biggest first as the ROM
- * gives them, interlaced ones marked. Into a static buffer, since SET-UP
- * keeps the pointer. 48 modes at up to 14 characters fit with room.
+ * who it is and the range it says it takes. What it lists is the
+ * Resolution page's to show (setup_set_edid), mode by mode. Into a
+ * static buffer, since SET-UP keeps the pointer.
  */
 static const char *
 monitor_words(void)
 {
-	static char words[1400];
+	static char words[200];
 	size_t size = sizeof(words);
 
 	if (monitor.version == 0) {
@@ -683,67 +748,23 @@ monitor_words(void)
 		    "@ 60 will ask to be kept.", monitor_state);
 		return words;
 	}
-	int len = snprintf(words, size, "Monitor: %s %s (%s), EDID %u.%u.  "
-	    "It lists:", monitor.vendor,
-	    monitor.name[0] != '\0' ? monitor.name : "?",
+	int len = snprintf(words, size, "Monitor: %s %s (%s), EDID %u.%u",
+	    monitor.vendor, monitor.name[0] != '\0' ? monitor.name : "?",
 	    monitor.hdmi ? "HDMI" : "DVI", monitor.version, monitor.revision);
-	for (unsigned i = 0; i < monitor.mode_count && len > 0 &&
-	    (size_t)len < size; i++) {
-		const struct edid_mode *mode = &monitor.modes[i];
-
-		len += snprintf(words + len, size - (size_t)len,
-		    " %ux%u%s@%u", mode->width, mode->height,
-		    mode->interlaced ? "i" : "", mode->refresh_hz);
-		if (len <= 0 || (size_t)len >= size)
-			break;
-		/*
-		 * And of each, in brackets, if we can't show it and why:
-		 * worked out, not tried (videomode_reach). No space
-		 * before the bracket, so SET-UP wraps the two as one word.
-		 */
-		unsigned best;
-		switch (videomode_reach(&monitor, mode, &best)) {
-		case VIDEOMODE_REACH_TOO_BIG:
-			len += snprintf(words + len, size - (size_t)len,
-			    "(no:big)");
-			break;
-		case VIDEOMODE_REACH_INTERLACED:
-			len += snprintf(words + len, size - (size_t)len,
-			    "(no)");
-			break;
-		case VIDEOMODE_REACH_TOO_SLOW:
-			if (best != 0)
-				len += snprintf(words + len,
-				    size - (size_t)len, "(no:%uHz)", best);
-			else
-				len += snprintf(words + len,
-				    size - (size_t)len, "(no:slow)");
-			break;
-		default:
-			break;
-		}
-	}
-	if (monitor.mode_count == 0 && len > 0 && (size_t)len < size)
-		len += snprintf(words + len, size - (size_t)len, " nothing");
 	/* The limits the modes made for it are held to (videomode.h). */
 	if (len > 0 && (size_t)len < size) {
 		if (monitor.has_range)
-			len += snprintf(words + len, size - (size_t)len,
-			    ".  Range: %u-%u Hz, %u-%u kHz.",
+			snprintf(words + len, size - (size_t)len,
+			    ".  Range: %u-%u Hz, %u-%u kHz.  Enter on "
+			    "Resolution lists its modes.",
 			    monitor.min_v_hz, monitor.max_v_hz,
 			    monitor.min_h_khz, monitor.max_h_khz);
 		else
-			len += snprintf(words + len, size - (size_t)len,
-			    ".  No range given: taken as %u Hz or more.",
+			snprintf(words + len, size - (size_t)len,
+			    ".  No range given: taken as %u Hz or more.  "
+			    "Enter on Resolution lists its modes.",
 			    VIDEOMODE_ASSUMED_MIN_REFRESH);
 	}
-	if (len > 0 && (size_t)len < size)
-		snprintf(words + len, size - (size_t)len,
-		    "  (no: we can't show it at a rate it takes. big: over "
-		    "%ux%u. NHz: the most a %u.%u MHz pixel clock gives.)",
-		    VIDEO_MAX_WIDTH, VIDEO_MAX_HEIGHT,
-		    VIDEOMODE_MAX_BIT_KHZ / 10'000u,
-		    VIDEOMODE_MAX_BIT_KHZ / 1000u % 10u);
 	return words;
 }
 
@@ -1177,6 +1198,7 @@ enter_setup(void)
 	setup_set_ports(&setup, machine.serial[0].label,
 	    machine.serial[1].label);
 	setup_set_monitor(&setup, monitor_words());
+	setup_set_edid(&setup, monitor.version != 0 ? &monitor : nullptr);
 	/*
 	 * Shown first, so the card scan's progress is visible. Laid out
 	 * afresh, not just swapped in (render_set_grid): SET-UP's grid can
@@ -2141,7 +2163,8 @@ app_init(void)
 	 */
 	if (video_mode_is_monitor(settings.resolution)) {
 		if (video_mode_define(settings.resolution,
-		    settings.monitor_width, settings.monitor_height))
+		    settings.monitor_width, settings.monitor_height,
+		    settings.monitor_overclock != 0))
 			pinned_slot = settings.resolution;
 		else
 			settings_set_mode(&settings, VIDEO_MODE_640x480);
@@ -2165,6 +2188,7 @@ app_init(void)
 		trial_previous = settings.resolution;
 		/* Size too: Enter writes `settings` as they stand. */
 		settings_set_mode(&settings, (unsigned)trying);
+		trial_alert = video_mode_overclocked((unsigned)trying);
 	}
 	running_resolution = settings.resolution;
 	const struct video_mode *mode = video_mode(running_resolution);
@@ -2187,7 +2211,21 @@ app_init(void)
 	splash_layout(&splash, mode->width, mode->height);
 	splash_up = true;
 	board_led(true);	/* lit through boot: app_poll takes it over */
+	/*
+	 * An overclocked mode on trial: the clock change is where a chip
+	 * that can't do it stops, so the short watchdog goes on first, and
+	 * the first thing the chip does at its new clock is prove it can
+	 * still count. The rest of start-up then has the usual 8 s (the
+	 * card can be slow); the alert is back on with the question.
+	 */
+	if (trial_alert)
+		board_watchdog_alert(true);
 	video_init(running_resolution, splash_scanline, &splash);
+	if (trial_alert) {
+		if (!trial_selftest())
+			board_reboot();
+		board_watchdog_alert(false);
+	}
 	splash_until = now_ms() + SPLASH_MS;
 	/* ~25 ms, behind the splash; the picture is already up. */
 	read_monitor();
@@ -2264,6 +2302,8 @@ app_init(void)
 	}
 	if (in_trial) {
 		/* The question first; problems wait their turn (end_trial). */
+		if (trial_alert)
+			board_watchdog_alert(true);
 		trial_until = now_ms() + SPLASH_MS + TRIAL_MS;
 		show_trial();
 	} else {

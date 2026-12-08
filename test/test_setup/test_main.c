@@ -317,6 +317,94 @@ test_size_resolution(void)
 }
 
 /*
+ * The Resolution page: Enter on the Display page's Resolution line.
+ * The fixed modes, then what the monitor lists, each with the mode made
+ * for it or the reason there is none, in words.
+ */
+static void
+test_resolution_page(void)
+{
+	struct edid_info info = {.version = 1, .has_range = true,
+	    .min_v_hz = 56, .max_v_hz = 61, .min_h_khz = 24, .max_h_khz = 80};
+
+	info.modes[info.mode_count++] = (struct edid_mode){
+		.width = 1920, .height = 1080, .refresh_hz = 60};
+	info.modes[info.mode_count++] = (struct edid_mode){
+		.width = 1024, .height = 640, .refresh_hz = 60};
+	info.modes[info.mode_count++] = (struct edid_mode){
+		.width = 1920, .height = 1080, .refresh_hz = 60,
+		.interlaced = true};
+	info.modes[info.mode_count++] = (struct edid_mode){
+		.width = 1024, .height = 768, .refresh_hz = 60};
+	info.modes[info.mode_count++] = (struct edid_mode){
+		.width = 1280, .height = 1024, .refresh_hz = 60};
+	video_modes_from_edid(&info, -1);
+	setup_set_edid(&setup, &info);
+	setup_set_trial_modes(&setup, 1u << VIDEO_MODE_640x480_72 |
+	    1u << VIDEO_MODE_MONITOR_0);
+	setup_set_range_modes(&setup, 1u << VIDEO_MODE_640x480_72);
+
+	press(KEY_ENTER, 0);		/* Display, on Resolution */
+	press(KEY_ENTER, 0);		/* its page */
+	TEST_ASSERT_EQUAL(PAGE_RESOLUTION, setup.page);
+	TEST_ASSERT_TRUE(on_screen("SET-UP: Resolution"));
+	TEST_ASSERT_TRUE(on_screen("Fixed modes"));
+	TEST_ASSERT_TRUE(on_screen("in use now"));
+	TEST_ASSERT_TRUE(on_screen("outside monitor's range: asks to keep"));
+	TEST_ASSERT_TRUE(on_screen("overclock, 432 MHz: asks to keep"));
+	/* The longest name and its note, both whole at 80 columns. */
+	TEST_ASSERT_TRUE(on_screen("800x600 @ 60 Hz (reduced blanking)  "
+	    "listed by the monitor"));
+	/* The selected mode's timing is under the list here too. */
+	TEST_ASSERT_TRUE(on_screen("Timing: 60.00 Hz, 31.5 kHz, 25.20 MHz."));
+
+	/* Down is the next mode, in SET-UP's order: the setting itself. */
+	press(KEY_DOWN, 0);
+	TEST_ASSERT_EQUAL(VIDEO_MODE_640x480_72, setup.work.resolution);
+	press(KEY_UP, 0);
+	TEST_ASSERT_EQUAL(VIDEO_MODE_640x480, setup.work.resolution);
+	/* Up from the first goes round to the last: the monitor's one
+	 * mode of ours, past the rows that are only reasons. */
+	press(KEY_UP, 0);
+	TEST_ASSERT_EQUAL(VIDEO_MODE_MONITOR_0, setup.work.resolution);
+	TEST_ASSERT_EQUAL(1024, setup.work.monitor_width);
+	TEST_ASSERT_EQUAL(1, setup.work.monitor_overclock);
+	TEST_ASSERT_TRUE(on_screen("EDID modes: what the monitor lists"));
+	TEST_ASSERT_TRUE(on_screen("1024x640 @ 60 Hz (overclock)"));
+	TEST_ASSERT_TRUE(on_screen("overclock, 480 MHz: asks to keep"));
+	TEST_ASSERT_TRUE(on_screen("too big: over 1280x1024"));
+	TEST_ASSERT_TRUE(on_screen("1920x1080i @ 60 Hz"));
+	TEST_ASSERT_TRUE(on_screen("interlaced: not sent"));
+	TEST_ASSERT_TRUE(on_screen("52 Hz at most; slower ones in Fixed"));
+	TEST_ASSERT_TRUE(on_screen("too slow: 32 Hz at most, overclocked"));
+	TEST_ASSERT_TRUE(on_screen("Sysclk 480 MHz."));
+	settings_seal(&setup.work);
+	TEST_ASSERT_TRUE(settings_valid(&setup.work));
+
+	/* S saves from here; keys that mean nothing here do nothing. */
+	TEST_ASSERT_EQUAL(SETUP_SAVE, press(KEY_CHAR, 's'));
+	TEST_ASSERT_EQUAL(SETUP_NONE, press(KEY_RIGHT, 0));
+	TEST_ASSERT_EQUAL(VIDEO_MODE_MONITOR_0, setup.work.resolution);
+	/* Esc is back on the line it came from, with the choice made. */
+	press(KEY_ESCAPE, 0);
+	TEST_ASSERT_EQUAL(PAGE_DISPLAY, setup.page);
+	TEST_ASSERT_EQUAL(ITEM_RESOLUTION, setup.selected);
+	TEST_ASSERT_TRUE(on_screen("(overclock; asks to keep)"));
+	/* Left and Right still step through the modes there. */
+	press(KEY_RIGHT, 0);
+	TEST_ASSERT_EQUAL(VIDEO_MODE_640x480, setup.work.resolution);
+	TEST_ASSERT_EQUAL(0, setup.work.monitor_overclock);
+
+	/* Without an EDID the second list says so. */
+	info.mode_count = 0;
+	video_modes_from_edid(&info, -1);
+	setup_set_edid(&setup, nullptr);
+	press(KEY_ENTER, 0);
+	press(KEY_UP, 0);		/* the last fixed mode: list's end */
+	TEST_ASSERT_TRUE(on_screen("The monitor gave no EDID"));
+}
+
+/*
  * Modes the monitor doesn't list are still offered; SET-UP knows which
  * they are so it can say the restart will ask (the asking is app.c's).
  */
@@ -1077,6 +1165,7 @@ main(void)
 	RUN_TEST(test_trial_modes);
 	RUN_TEST(test_board_ports);
 	RUN_TEST(test_monitor_words);
+	RUN_TEST(test_resolution_page);
 	RUN_TEST(test_scheme_preview);
 	RUN_TEST(test_rehome);
 	RUN_TEST(test_term_configure);

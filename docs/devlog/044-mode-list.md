@@ -2,7 +2,7 @@
 
 No picture with this one yet: the capture card is off the bench while
 the modes are walked through on the real monitor by hand, and the board
-was not to be touched. **Nothing below has been flashed.** Host tests
+was not to be touched. **Nothing below had been flashed when this was written** (it was the same evening, and looked at on the real monitor by hand; the cryptic `(no:40Hz)` marks it describes lasted one build, see 045). Host tests
 only; a capture goes here when the board is free.
 
 ## The fixed list, by name

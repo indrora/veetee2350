@@ -97,6 +97,7 @@ enum setup_page {
 	PAGE_COMMS,
 	PAGE_CARD,
 	PAGE_HOTKEYS,
+	PAGE_RESOLUTION,	/* opened from the Display page, not here */
 	PAGE_COUNT
 };
 
@@ -133,6 +134,8 @@ struct setup_colours {
 	uint8_t		bg[3];
 };
 
+struct edid_info;	/* edid.h; only pointed at here */
+
 struct setup {
 	struct settings	 work;		/* the settings being edited */
 	/* As SET-UP opened, or as last saved: "changed" is against this. */
@@ -151,6 +154,7 @@ struct setup {
 	/* How each Port choice reads; nullptr: not offered (setup_set_ports). */
 	const char	*ports[LINE_PORT_COUNT];
 	const char	*monitor;	/* setup_set_monitor; may be nullptr */
+	const struct edid_info *edid;	/* setup_set_edid; may be nullptr */
 	struct setup_colours preview;	/* setup_set_preview */
 	bool		 preview_shown;
 	bool		 editing;	/* typing into the answerback field */
@@ -208,6 +212,14 @@ void	setup_set_ports(struct setup *setup, const char *uart,
  * The string must outlive SET-UP.
  */
 void	setup_set_monitor(struct setup *setup, const char *text);
+
+/*
+ * The monitor's EDID, for the Resolution page: its second list is what
+ * the monitor lists, each with the mode made for it or the reason there
+ * is none. nullptr (the default): no EDID was read. Kept as a pointer:
+ * it must outlive SET-UP.
+ */
+void	setup_set_edid(struct setup *setup, const struct edid_info *edid);
 
 /*
  * The colours of the scheme `work` names now, for the sample the

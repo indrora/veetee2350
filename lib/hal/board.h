@@ -102,6 +102,36 @@ size_t	board_free_heap(void);
 void	board_watchdog_feed(void);
 
 /*
+ * High alert, for a boot that is trying something the chip may not be
+ * able to do (an overclocked video mode on trial, app.c): the watchdog
+ * bites after BOARD_ALERT_MS without a feed rather than its usual 8 s,
+ * so a chip that locks up is back in its old state before anybody has
+ * wondered what happened. false: the usual time again. Whoever turns it
+ * on must be sure the main loop comes round well inside that time.
+ */
+#define BOARD_ALERT_MS	3000
+void	board_watchdog_alert(bool on);
+
+/*
+ * Is the chip still computing straight? Three checks that a core
+ * clocked too fast or fed too little voltage tends to get wrong before
+ * it falls over altogether:
+ *
+ *   arithmetic  a loop of multiplies, shifts and divides with a known
+ *               answer (the longest paths in the core);
+ *   RAM         a pattern written to a block and read back;
+ *   flash       16 KiB of the image read over the QSPI bus, around the
+ *               XIP cache, against the sum board_boot_begin took of it
+ *               at the boot clock (the flash interface is retimed for
+ *               every sysclk, and is the first thing to go).
+ *
+ * A few milliseconds. True: all three held. It can't prove a chip
+ * sound; it can catch one that is plainly not, and the watchdog and the
+ * HardFault handler catch the ones that go wild instead of wrong.
+ */
+bool	board_selftest(void);
+
+/*
  * Set the QSPI flash clock divider and sample delay for a given sysclk
  * (flash is rated to 133 MHz; at 372 MHz the boot divider of 2 would run
  * it at 186 MHz). Runs from RAM with interrupts off. Must be called before

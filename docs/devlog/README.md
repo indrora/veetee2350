@@ -48,6 +48,7 @@ was learned.
 42. [The monitor's modes, the ones a 372 MHz clock can reach](042-monitor-modes.md)
 43. [Modes made for the monitor, and a capture box that says yes to everything](043-generated-modes.md)
 44. [A named list, a timing line, and saying no with arithmetic](044-mode-list.md)
+45. [Resolution gets a page, and the modes that overclock](045-resolution-page.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`

@@ -28,6 +28,8 @@
  *   854x480 @60     312 MHz  10140    ~5800   ~4850
  *   1024x576 @53    372 MHz  11840    ~6950   ~5850
  *   1280x800 @32    372 MHz  14400    ~8700   ~7300
+ *   1024x576 @60    432 MHz  11840    ~6950   ~5850   overclocked
+ *   1024x768 @50    468 MHz  11840    ~6950   ~5850   overclocked
  * (From 800x600 down the costs are scaled from the per-pixel figures,
  * not measured; and the encode column is the PIO driver's. HSTX encodes
  * in hardware.)
@@ -81,6 +83,10 @@ enum video_mode_id {
 	VIDEO_MODE_854x480,	/* FWVGA */
 	VIDEO_MODE_1024x576,	/* WSVGA, the 16:9 one */
 	VIDEO_MODE_1280x800,	/* WXGA */
+	/* Overclocked: sysclk above 372 MHz (videomode.h). Always tried
+	 * first, never just set. */
+	VIDEO_MODE_1024x576_60,
+	VIDEO_MODE_1024x768_50,
 	VIDEO_MODE_FIXED_COUNT,
 	/*
 	 * Monitor slots (lib/videomode): ids, with no table entry here.
@@ -123,6 +129,10 @@ static const struct video_mode video_modes_fixed[VIDEO_MODE_FIXED_COUNT] = {
 	[VIDEO_MODE_854x480] = {"854x480 @ 60 Hz", 854, 480, 60},
 	[VIDEO_MODE_1024x576] = {"1024x576 @ 53 Hz", 1024, 576, 53},
 	[VIDEO_MODE_1280x800] = {"1280x800 @ 32 Hz", 1280, 800, 32},
+	[VIDEO_MODE_1024x576_60] = {"1024x576 @ 60 Hz (overclock)", 1024,
+	    576, 60},
+	[VIDEO_MODE_1024x768_50] = {"1024x768 @ 50 Hz (overclock)", 1024,
+	    768, 50},
 };
 
 /* The order SET-UP lists them in (the enum's is storage order). */
@@ -135,6 +145,8 @@ static const uint8_t video_mode_order[VIDEO_MODE_FIXED_COUNT] = {
 	VIDEO_MODE_800x600,
 	VIDEO_MODE_960x540,
 	VIDEO_MODE_1024x576,
+	VIDEO_MODE_1024x576_60,
+	VIDEO_MODE_1024x768_50,
 	VIDEO_MODE_1024x768_40,
 	VIDEO_MODE_1024x768_30,
 	VIDEO_MODE_1280x720,

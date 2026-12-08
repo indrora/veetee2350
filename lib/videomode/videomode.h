@@ -47,6 +47,18 @@
 #define VIDEOMODE_MAX_BIT_KHZ	372'000u
 #define VIDEOMODE_STEP_BIT_KHZ	12'000u
 
+/*
+ * Overclocking. Above 372 MHz the RP2350 is past what anybody promises
+ * at 1.30 V (the most its regulator gives without being unlocked, which
+ * we don't): some chips do 430, some fall over at 400, and heat moves
+ * the line. So a mode that needs it is never simply set. It is always
+ * tried first (app.c, "trying a video mode"), with the watchdog short
+ * and a self-test running while the question is on screen, and a chip
+ * that can't hold it is back in its old mode without anybody doing
+ * anything. 480 MHz is where we stop offering: 48 MHz of pixels.
+ */
+#define VIDEOMODE_OVERCLOCK_BIT_KHZ	480'000u
+
 /* Fewer frames a second than this is not offered: the cursor crawls. */
 #define VIDEOMODE_MIN_REFRESH	24u
 /* Nor more than this asked for: CVT's reduced blanking is a 60 Hz
@@ -77,6 +89,18 @@ struct video_timing {
  */
 bool	videomode_fit(unsigned width, unsigned height, unsigned max_refresh,
 	    struct video_timing *timing, unsigned *refresh_hz);
+/* The same with a clock ceiling of the caller's: VIDEOMODE_MAX_BIT_KHZ
+ * (what videomode_fit uses) or VIDEOMODE_OVERCLOCK_BIT_KHZ. */
+bool	videomode_fit_clock(unsigned width, unsigned height,
+	    unsigned max_refresh, uint32_t max_bit_khz,
+	    struct video_timing *timing, unsigned *refresh_hz);
+
+/* Does this timing run the chip above its ordinary top clock? */
+static inline bool
+video_timing_overclocked(const struct video_timing *timing)
+{
+	return timing->bit_clk_khz > VIDEOMODE_MAX_BIT_KHZ;
+}
 
 static inline bool
 video_mode_is_monitor(unsigned id)
@@ -102,16 +126,22 @@ const struct video_mode *video_mode(unsigned id);
  * as generated. nullptr for an empty slot or an id out of range. */
 const struct video_timing *video_mode_timing(unsigned id);
 
-/* Put width x height in slot `id`. False (slot emptied): no timing
- * fits, or `id` is not a slot. */
-bool	video_mode_define(unsigned id, unsigned width, unsigned height);
+/* Is mode `id` an overclocked one? (False for an empty slot.) */
+bool	video_mode_overclocked(unsigned id);
+
+/* Put width x height in slot `id`, overclocking if told it may and it
+ * must. False (slot emptied): no timing fits, or `id` is not a slot. */
+bool	video_mode_define(unsigned id, unsigned width, unsigned height,
+	    bool overclock);
 
 /*
  * Fill the slots from what the monitor lists: each size once, in the
  * EDID's order, that isn't interlaced, isn't a fixed mode's size, that
- * videomode_fit can do, and whose generated timing is inside the
+ * a timing can be made for, and whose timing is inside the
  * monitor's range limits (frames a second and lines a second; with no
- * limits given, VIDEOMODE_ASSUMED_MIN_REFRESH or more). A size we can
+ * limits given, VIDEOMODE_ASSUMED_MIN_REFRESH or more). The ordinary
+ * clock is tried first; if that falls short of the range, an
+ * overclocked timing, and the mode is then an overclocked one. A size we can
  * only show slower than the monitor says it takes is not offered: it
  * is not one of the monitor's modes any more. `pinned` (a slot id, or -1) is left as it
  * is and its size not repeated. The same EDID and the same pinned slot
@@ -129,15 +159,15 @@ void	video_modes_from_edid(const struct edid_info *info, int pinned);
  *               or an odd width.
  *   INTERLACED  neither driver sends fields.
  *   TOO_SLOW    it fits, but even with the least blanking CVT allows
- *               and the fastest clock, the frame rate (`best_hz`; 0:
+ *               and the fastest clock, overclocked, the frame rate (`best_hz`; 0:
  *               under VIDEOMODE_MIN_REFRESH) is below what the monitor
  *               takes: its range's floor, or the listed rate if that
  *               is lower, or VIDEOMODE_ASSUMED_MIN_REFRESH with no
  *               range given.
  *
- * The clock is the wall: 37.2 MHz of pixels. Both drivers run sysclk at
- * the TMDS bit clock, 10 x the pixel clock, and 372 MHz is the RP2350's
- * limit at 1.3 V. HSTX itself goes faster (other firmware sends 640
+ * The clock is the wall: 37.2 MHz of pixels, 48 overclocked (above).
+ * Both drivers run sysclk at the TMDS bit clock, 10 x the pixel clock,
+ * and 372 MHz is the RP2350's limit at 1.3 V. HSTX itself goes faster (other firmware sends 640
  * Mbit/s and more by clocking it at sysclk rather than sysclk / 2), but
  * that leaves 5 sysclk cycles a pixel, and this renderer takes 5.7 on
  * one core (video_modes.h). Until it draws on two cores, TOO_SLOW is

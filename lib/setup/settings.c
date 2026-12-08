@@ -159,6 +159,7 @@ settings_set_mode(struct settings *settings, unsigned id)
 	settings->resolution = (uint8_t)id;
 	settings->monitor_width = slot ? mode->width : 0;
 	settings->monitor_height = slot ? mode->height : 0;
+	settings->monitor_overclock = slot && video_mode_overclocked(id);
 }
 
 /*
@@ -172,8 +173,11 @@ mode_size_ok(const struct settings *settings)
 	unsigned refresh;
 
 	return !video_mode_is_monitor(settings->resolution) ||
-	    videomode_fit(settings->monitor_width, settings->monitor_height,
-	    VIDEOMODE_MAX_REFRESH, &timing, &refresh);
+	    (settings->monitor_overclock <= 1 &&
+	    videomode_fit_clock(settings->monitor_width,
+	    settings->monitor_height, VIDEOMODE_MAX_REFRESH,
+	    settings->monitor_overclock ? VIDEOMODE_OVERCLOCK_BIT_KHZ :
+	    VIDEOMODE_MAX_BIT_KHZ, &timing, &refresh));
 }
 
 bool
@@ -257,6 +261,7 @@ fields_end(unsigned version)
 	case 13:
 		return offsetof(struct settings, line_flow) + 1;
 	case 14:
+	case 15:
 		return offsetof(struct settings, monitor_height) +
 		    sizeof(((struct settings *)0)->monitor_height);
 	default:
