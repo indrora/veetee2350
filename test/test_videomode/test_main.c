@@ -8,7 +8,8 @@
 
 #include "videomode.h"
 
-void setUp(void) {}
+/* Overclocked modes are a debug build's: most tests here are about them. */
+void setUp(void) { videomode_offer_overclock(true); }
 void tearDown(void) {}
 
 /* Frames a second of a timing, in millihertz. */
@@ -369,6 +370,51 @@ test_reach(void)
  * Overclocking: a higher clock ceiling for the same generator, used
  * only where the ordinary one falls short of the monitor's range.
  */
+/*
+ * A release build: overclocked modes are not offered, so there are
+ * none anywhere a mode can come from.
+ */
+static void
+test_overclock_not_offered(void)
+{
+	struct edid_info info;
+	uint8_t ids[VIDEO_MODE_COUNT];
+	unsigned best;
+
+	videomode_offer_overclock(false);
+	TEST_ASSERT_FALSE(videomode_overclock_offered());
+	/* The fixed ones exist (settings may name them) but aren't offered. */
+	TEST_ASSERT_TRUE(video_mode_exists(VIDEO_MODE_1024x576_60));
+	TEST_ASSERT_FALSE(video_mode_offered(VIDEO_MODE_1024x576_60));
+	TEST_ASSERT_FALSE(video_mode_offered(VIDEO_MODE_1024x768_50));
+	TEST_ASSERT_TRUE(video_mode_offered(VIDEO_MODE_640x480));
+	TEST_ASSERT_TRUE(video_mode_offered(VIDEO_MODE_1024x576));
+	/* A monitor that wants 56 Hz gets no 1024x640: only 480 MHz would. */
+	bench_monitor(&info);
+	info.mode_count = 0;
+	info.modes[info.mode_count++] = (struct edid_mode){
+		.width = 1024, .height = 640, .refresh_hz = 60};
+	info.min_v_hz = 56;
+	info.max_v_hz = 61;
+	video_modes_from_edid(&info, -1);
+	TEST_ASSERT_EQUAL(0, video_mode(VIDEO_MODE_MONITOR_0)->width);
+	TEST_ASSERT_FALSE(video_mode_offered(VIDEO_MODE_MONITOR_0));
+	TEST_ASSERT_EQUAL(VIDEOMODE_REACH_TOO_SLOW,
+	    videomode_reach(&info, &info.modes[0], &best));
+	TEST_ASSERT_TRUE(best < 56);
+	/* Nor does a slot saved as overclocked by a debug build come back. */
+	TEST_ASSERT_FALSE(video_mode_define(VIDEO_MODE_MONITOR_0, 1024, 640,
+	    true));
+	TEST_ASSERT_TRUE(video_mode_define(VIDEO_MODE_MONITOR_0, 1024, 640,
+	    false));
+	/* And the list has not one overclocked mode in it. */
+	unsigned count = video_mode_list(ids);
+	TEST_ASSERT_EQUAL(VIDEO_MODE_FIXED_COUNT - 2 + 1, count);
+	for (unsigned i = 0; i < count; i++)
+		TEST_ASSERT_FALSE(video_mode_overclocked(ids[i]));
+	video_mode_define(VIDEO_MODE_MONITOR_0, 0, 0, false);
+}
+
 static void
 test_overclock(void)
 {
@@ -469,6 +515,7 @@ main(void)
 	RUN_TEST(test_reach);
 	RUN_TEST(test_range_limits);
 	RUN_TEST(test_overclock);
+	RUN_TEST(test_overclock_not_offered);
 	RUN_TEST(test_pinned_slot);
 	return UNITY_END();
 }

@@ -835,8 +835,9 @@ resolution_rows(const struct setup *setup, struct res_row *rows)
 
 	rows[count++] = (struct res_row){RES_HEAD_FIXED, 0, 0};
 	for (unsigned i = 0; i < VIDEO_MODE_FIXED_COUNT; i++)
-		rows[count++] = (struct res_row){RES_MODE,
-		    video_mode_order[i], 0};
+		if (video_mode_offered(video_mode_order[i]))
+			rows[count++] = (struct res_row){RES_MODE,
+			    video_mode_order[i], 0};
 	rows[count++] = (struct res_row){RES_BLANK, 0, 0};
 	rows[count++] = (struct res_row){RES_HEAD_EDID, 0, 0};
 	if (edid == nullptr)
@@ -932,10 +933,14 @@ listed_note(const struct setup *setup, const struct edid_mode *listed,
 			snprintf(out, size, "%u Hz at most; slower ones in "
 			    "Fixed", best);
 		else if (best != 0)
-			snprintf(out, size, "too slow: %u Hz at most, "
-			    "overclocked", best);
-		else
+			snprintf(out, size, "too slow: %u Hz at most%s",
+			    best, videomode_overclock_offered() ?
+			    ", overclocked" : "");
+		else if (videomode_overclock_offered())
 			snprintf(out, size, "too slow, even overclocked");
+		else
+			snprintf(out, size, "too slow: under %u Hz",
+			    VIDEOMODE_MIN_REFRESH);
 		return;
 	default:
 		break;

@@ -2255,6 +2255,17 @@ app_init(void)
 	 */
 	int trying = board_boot_trial();
 	/*
+	 * Overclocked modes are a debug build's toy: on the chip they were
+	 * tried on none held (devlog 046), so a release build has none.
+	 * Settings saved by a debug build may still name one; such a mode
+	 * is not offered here, and the boot goes to 640x480 @ 60 without
+	 * touching what is saved.
+	 */
+	videomode_offer_overclock(VEETEE_DEBUG_BUILD);
+	if (!video_mode_is_monitor(settings.resolution) &&
+	    !video_mode_offered(settings.resolution))
+		settings_set_mode(&settings, VIDEO_MODE_640x480);
+	/*
 	 * A saved monitor mode: make its slot from the size saved with it.
 	 * No EDID needed, so the picture doesn't wait for one, and a
 	 * monitor that won't answer today still gets yesterday's mode.
@@ -2270,6 +2281,8 @@ app_init(void)
 	}
 	bool try_it = !fell_back && trying >= 0 &&
 	    video_mode_exists((unsigned)trying) &&
+	    (video_mode_is_monitor((unsigned)trying) ||
+	    video_mode_offered((unsigned)trying)) &&
 	    trying != settings.resolution;
 	/*
 	 * A monitor mode on trial crossed the restart as a slot number

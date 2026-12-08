@@ -19,6 +19,9 @@
   with `video_mode(id)`, never the table; set one in settings with
   `settings_set_mode()`. The capture box locks to modes the monitor
   behind it calls out of range: a capture is not proof (devlog 043).
+  Overclocked modes exist only in debug builds (`videomode_offer_overclock`,
+  `VEETEE_DEBUG_BUILD`): none held on hw2 (devlog 046, parked). Check a
+  mode from settings or a trial with `video_mode_offered(id)`.
   Modes above 372 MHz sysclk are "overclocked" (`video_mode_overclocked`):
   always taken on trial, with a 3 s watchdog and `board_selftest()`
   running while the question is up (devlog 045). SET-UP's Resolution

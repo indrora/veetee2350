@@ -95,6 +95,19 @@ bool	videomode_fit_clock(unsigned width, unsigned height,
 	    unsigned max_refresh, uint32_t max_bit_khz,
 	    struct video_timing *timing, unsigned *refresh_hz);
 
+/*
+ * Are overclocked modes offered at all? Not until somebody says so, and
+ * the only somebody is a debug build (app.c, VEETEE_DEBUG_BUILD): on
+ * the one chip they were tried on, none of them held (devlog 046). With
+ * this off there are none: video_mode_list() and video_mode_offered()
+ * leave the fixed ones out, video_modes_from_edid() makes none,
+ * video_mode_define() refuses one, and videomode_reach() stops at the
+ * ordinary clock. Call it before any of those; it does not go back
+ * over slots already filled.
+ */
+void	videomode_offer_overclock(bool offer);
+bool	videomode_overclock_offered(void);
+
 /* Does this timing run the chip above its ordinary top clock? */
 static inline bool
 video_timing_overclocked(const struct video_timing *timing)
@@ -129,8 +142,17 @@ const struct video_timing *video_mode_timing(unsigned id);
 /* Is mode `id` an overclocked one? (False for an empty slot.) */
 bool	video_mode_overclocked(unsigned id);
 
+/*
+ * May mode `id` be chosen in this build: a fixed mode or a filled slot,
+ * and not an overclocked one unless those are offered? Saved settings
+ * and a trial's id come from another boot, perhaps another build, so
+ * the boot asks this before it believes either.
+ */
+bool	video_mode_offered(unsigned id);
+
 /* Put width x height in slot `id`, overclocking if told it may and it
- * must. False (slot emptied): no timing fits, or `id` is not a slot. */
+ * must. False (slot emptied): no timing fits, `id` is not a slot, or
+ * `overclock` is asked for and overclocked modes are not offered. */
 bool	video_mode_define(unsigned id, unsigned width, unsigned height,
 	    bool overclock);
 
@@ -184,7 +206,8 @@ enum videomode_reach videomode_reach(const struct edid_info *info,
 	    const struct edid_mode *listed, unsigned *best_hz);
 
 /* The ids to offer, in SET-UP's order: the fixed ones (video_mode_order)
- * and then the slots that hold something. Returns how many. */
+ * that are offered, then the slots that hold something. Returns how
+ * many. */
 unsigned video_mode_list(uint8_t ids[VIDEO_MODE_COUNT]);
 
 #endif /* VIDEOMODE_H */

@@ -154,3 +154,19 @@ this clock that they don't at 372.
 
 Until then the overclocked modes stay offered: the trial is doing its
 job, and now says so.
+
+## Parked, and put away
+
+The hunt stops here for now. What changes is who gets to see these
+modes: **debug builds only.** A release build has no overclocked rows
+on the Resolution page, makes no overclocked slot for a monitor, and
+says "too slow: 52 Hz at most" without the "overclocked". Settings
+saved by a debug build that name such a mode boot a release build in
+640x480 @ 60, and what is saved is left alone.
+
+One switch does it, `videomode_offer_overclock()`, off unless `app.c`
+turns it on from `VEETEE_DEBUG_BUILD` (which the stats and profile
+builds also are). Release builds can be safe; debug builds get to be
+silly, as a treat.
+
+Host tests (185) and seven builds; this last part is not flashed.

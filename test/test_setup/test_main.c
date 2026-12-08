@@ -32,6 +32,7 @@ setUp(void)
 	    font_builtin_find("notjam-clean-16")->len));
 	TEST_ASSERT_TRUE(grid_init(&grid, 80, 30, grid_make_cell(0, 0, 0, 0)));
 	settings_defaults(&settings);
+	videomode_offer_overclock(true);	/* as a debug build */
 	setup_begin(&setup, &settings, &grid, &font, VIDEO_MODE_640x480);
 }
 
@@ -1146,6 +1147,25 @@ test_settings_upgrade_v11(void)
 	TEST_ASSERT_EQUAL(NEWLINES_AS_IS, upgraded.replay_newlines);
 }
 
+/* A release build's Resolution page has no overclocked rows at all. */
+static void
+test_resolution_release(void)
+{
+	videomode_offer_overclock(false);
+	press(KEY_ENTER, 0);		/* Display, on Resolution */
+	press(KEY_ENTER, 0);		/* its page */
+	TEST_ASSERT_EQUAL(PAGE_RESOLUTION, setup.page);
+	TEST_ASSERT_TRUE(on_screen("Fixed modes"));
+	TEST_ASSERT_TRUE(on_screen("1024x576 @ 53 Hz"));
+	TEST_ASSERT_FALSE(on_screen("overclock"));
+	/* Stepping through every mode never lands on one either. */
+	for (unsigned i = 0; i < VIDEO_MODE_COUNT; i++) {
+		press(KEY_DOWN, 0);
+		TEST_ASSERT_FALSE(video_mode_overclocked(
+		    setup.work.resolution));
+	}
+}
+
 int
 main(void)
 {
@@ -1174,6 +1194,7 @@ main(void)
 	RUN_TEST(test_board_ports);
 	RUN_TEST(test_monitor_words);
 	RUN_TEST(test_resolution_page);
+	RUN_TEST(test_resolution_release);
 	RUN_TEST(test_scheme_preview);
 	RUN_TEST(test_rehome);
 	RUN_TEST(test_term_configure);

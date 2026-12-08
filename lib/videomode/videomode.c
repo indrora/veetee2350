@@ -210,6 +210,27 @@ video_mode_overclocked(unsigned id)
 	return timing != nullptr && video_timing_overclocked(timing);
 }
 
+static bool overclock_offered;	/* videomode_offer_overclock() */
+
+void
+videomode_offer_overclock(bool offer)
+{
+	overclock_offered = offer;
+}
+
+bool
+videomode_overclock_offered(void)
+{
+	return overclock_offered;
+}
+
+bool
+video_mode_offered(unsigned id)
+{
+	return video_mode_exists(id) && video_mode(id)->width != 0 &&
+	    (overclock_offered || !video_mode_overclocked(id));
+}
+
 bool
 video_mode_define(unsigned id, unsigned width, unsigned height,
     bool overclock)
@@ -220,6 +241,8 @@ video_mode_define(unsigned id, unsigned width, unsigned height,
 	unsigned refresh;
 
 	memset(slot, 0, sizeof(*slot));
+	if (overclock && !overclock_offered)
+		return false;
 	if (!videomode_fit_clock(width, height, VIDEOMODE_MAX_REFRESH,
 	    overclock ? VIDEOMODE_OVERCLOCK_BIT_KHZ : VIDEOMODE_MAX_BIT_KHZ,
 	    &slot->timing, &refresh))
@@ -291,8 +314,9 @@ video_modes_from_edid(const struct edid_info *info, int pinned)
 		 * range, leaves the slot for the next one. */
 		if ((video_mode_define(next, listed->width, listed->height,
 		    false) && in_range(info, next)) ||
-		    (video_mode_define(next, listed->width, listed->height,
-		    true) && in_range(info, next)))
+		    (overclock_offered && video_mode_define(next,
+		    listed->width, listed->height, true) &&
+		    in_range(info, next)))
 			next++;
 		else
 			memset(&slots[next - VIDEO_MODE_MONITOR_0], 0,
@@ -318,7 +342,8 @@ videomode_reach(const struct edid_info *info, const struct edid_mode *listed,
 	if (listed->refresh_hz != 0 && listed->refresh_hz < wanted)
 		wanted = listed->refresh_hz;
 	if (!videomode_fit_clock(listed->width, listed->height,
-	    VIDEOMODE_MAX_REFRESH, VIDEOMODE_OVERCLOCK_BIT_KHZ, &timing,
+	    VIDEOMODE_MAX_REFRESH, overclock_offered ?
+	    VIDEOMODE_OVERCLOCK_BIT_KHZ : VIDEOMODE_MAX_BIT_KHZ, &timing,
 	    best_hz)) {
 		*best_hz = 0;
 		return VIDEOMODE_REACH_TOO_SLOW;
@@ -333,7 +358,8 @@ video_mode_list(uint8_t ids[VIDEO_MODE_COUNT])
 	unsigned count = 0;
 
 	for (unsigned i = 0; i < VIDEO_MODE_FIXED_COUNT; i++)
-		ids[count++] = video_mode_order[i];
+		if (video_mode_offered(video_mode_order[i]))
+			ids[count++] = video_mode_order[i];
 	for (unsigned id = VIDEO_MODE_MONITOR_0; id < VIDEO_MODE_COUNT; id++)
 		if (video_mode(id)->width != 0)
 			ids[count++] = (uint8_t)id;
