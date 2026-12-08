@@ -116,7 +116,27 @@ a core past its limit at 1.30 V looks like. Two samples don't tell
 those apart.
 
 The experiment that would: the same trial with the flash divider one
-step slower above 372 MHz (86 MHz on the wire), or the existing
-`VEETEE_FLASH_PROBE` build run at 432. If the faults stop, the
-overclocked modes are ours to fix. If not, they come out. Until then
-they stay offered: the trial is doing its job, and now says so.
+step slower above 372 MHz (86 MHz on the wire).
+
+It didn't. Run 3, flash at 86 MHz: HardFault, PC `0x00000014`, LR in
+`tuh_rhport_init` again, at the very same address as run 1. So not the
+flash clock (the change is not kept), and now a pattern:
+
+- LR is the return address of `hcd_int_enable`, which in this build is
+  one instruction, `bx lr`. Nothing faulted *in* it. LR is just the
+  last call made before things went wrong, twice the same one.
+- None of the three PCs is code. Two are addresses the function had
+  in registers, one is 0x14. That is what a return looks like when it
+  pops its PC from the wrong slot of the stack, or from a stack
+  something wrote over.
+
+A core that can't do 432 MHz gets its sums wrong anywhere. This goes
+wrong in the same few instructions after the picture starts, which is
+more like a stack being damaged by something of ours that behaves
+differently in this mode: an interrupt handler, most likely, since
+start-up code itself is the same at every clock. Not proven. The next
+step is a trial with the USB host left off, then one with the render
+interrupt's stack use measured, and neither has been run.
+
+Until then the overclocked modes stay offered: the trial is doing its
+job, and now says so.
