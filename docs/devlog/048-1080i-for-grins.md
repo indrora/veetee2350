@@ -2,7 +2,8 @@
 
 No picture: the cable is on the real monitor, so the capture box sees
 black. Flashed (`console-debug`, hw2); host tests (186), seven builds.
-**Not yet seen on any screen.**
+**It works on a real display**: that much is reported from the bench,
+and no more detail than that yet.
 
 Real 1080i is 1920 pixels of 2200 at 74.25 MHz, twice the pixel clock
 this board has. But a sink finds "1080i" by its syncs, not its pixels:
@@ -32,6 +33,6 @@ renderer's per-line tables, and SET-UP's "too big" now reads "over
 
 ## Not known
 
-Everything a screen would say: whether a monitor takes it for 1080i,
-what its scaler does with 960 pixels a line, whether two grids of
-120x67 cells and the Sixel pool still fit the heap comfortably.
+What the monitor's own menu calls it, how its scaler treats 960 pixels
+a line, how sharp small text is, and whether two grids of 120x67 cells
+and the Sixel pool still fit the heap comfortably. One monitor.
