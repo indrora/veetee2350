@@ -408,4 +408,8 @@ buys (more Sixel pages, scrollback, colour depth).
   host bring-up and keyboard enumeration, the card scan, anything that
   now delays the first prompt; and don't end the splash early on a
   fixed timer if those are still running.
+- 2026-12-07: the resync fix livelocked on any save that didn't
+  restart (scanout dropped the lines the producer had jumped ahead
+  to): scanout now keeps lines still to come. One 1616-line burst per
+  save, the flash erase itself, then clean.
 

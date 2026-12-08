@@ -87,6 +87,30 @@ immediate now.
 That makes five of the seven modes seen on HSTX: 640x480 at 60 and 72,
 720x480, 800x480 and 1280x720 @ 24. Not yet: 960x540 and 1280x720 @ 30.
 
+## Sequel, an hour later: the fix had its own bug
+
+Changing the font and saving, with no restart to hide anything, left a
+rolling picture of vertical stripes. The user recorded that too.
+
+The resync above made the renderer jump two rows ahead of scanout. But
+scanout's rule, from the first version of the driver, was "drop every
+line in the ring that isn't the row I am on", future lines included.
+That was harmless while the renderer only counted up. Now: starve at
+row R, renderer jumps to R+2; row R+1 arrives, throws R+2 and its
+neighbours away, starves, asks for R+3; and so on for ever, every row
+showing whatever was last in its buffer. The trial tests passed only
+because each ended in a restart.
+
+Scanout now drops lines it has passed and keeps lines still to come (a
+short way ahead, counted round the end of the frame), and asks for a
+resync only when the ring holds nothing it can use. Measured with a
+stats build, saving in SET-UP and staying up: 1616 starved lines in one
+burst, which is the 45 ms flash erase itself and about 3.4 frames, then
+none, 60 frames a second.
+
+Two bugs in a row from the same sentence in a comment, "older lines are
+dropped", which the code never quite did.
+
 ## Not done
 
 - The Waveshare board. No EDID read has been tried there, so every mode

@@ -199,9 +199,9 @@ static unsigned produce_line;		/* core 0 only: next scanline index */
  * ever moves again. That hung every save-and-restart on this driver
  * until the watchdog bit (devlog 038).
  *
- * So core 1 says where it is instead: resync_row is a row a little
- * ahead of scanout, resync_wanted asks the producer to continue from
- * there. Written by core 1, taken by core 0; the row is written before
+ * So core 1 says where it is instead, when the ring holds nothing it
+ * can use now or soon (take_line): resync_row is a row a little ahead
+ * of scanout, resync_wanted asks the producer to continue from there. Written by core 1, taken by core 0; the row is written before
  * the flag, and a stale row costs only another starved line and another
  * request.
  */
@@ -423,9 +423,38 @@ take_line(unsigned slot, unsigned row)
 	uint32_t head = ring_head;
 
 	__dmb();
-	while (seq != head && ring_line[seq & (RING_LINES - 1)] != row)
+	/*
+	 * Skip what scanout has passed; stop at this row's line, or at a
+	 * line still to come, which stays in the ring for its own row.
+	 * "To come" is a short way ahead, counting round the end of the
+	 * frame (lines 0.. wait in the ring through the last rows and the
+	 * vertical blanking): the producer is never legitimately further
+	 * ahead than the ring holds plus its resync lead.
+	 *
+	 * Dropping everything that wasn't `row`, future lines included,
+	 * is what this did at first. That was harmless while the producer
+	 * only ever counted up, and a livelock once it could jump: it
+	 * jumped two rows ahead, the next row threw those lines away and
+	 * asked for another jump, for ever (devlog 038's sequel: any save
+	 * that didn't restart left a rolling, striped picture).
+	 */
+	bool found = false;
+	while (seq != head) {
+		unsigned line = ring_line[seq & (RING_LINES - 1)];
+		unsigned ahead = line >= row ? line - row :
+		    line + active_height - row;
+
+		if (ahead == 0)
+			found = true;
+		if (ahead <= RING_LINES + RESYNC_AHEAD)
+			break;
 		seq++;
-	if (seq == head) {
+	}
+	if (!found && seq != head) {
+		/* Its line was never made, but later ones are waiting:
+		 * the producer is in step again. Show this row stale. */
+		live_stats.starved = live_stats.starved + 1;
+	} else if (seq == head) {
 		live_stats.starved = live_stats.starved + 1;
 		/* Tell the producer where we are (resync_row, above). The
 		 * frame's last rows aren't worth chasing: start the next. */
