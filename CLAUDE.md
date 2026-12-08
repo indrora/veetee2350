@@ -13,6 +13,12 @@
   `console-headless` for no video at all, `console-bringup` for one
   line on UART1 (GPIO 20, 115200) at boot. **Never configure GPIO
   44 there: low switches the board off.**
+- Video modes: the fixed table (`include/video_modes.h`, both drivers'
+  `mode_hw[]`) plus "monitor slots" generated from the EDID at boot
+  (`lib/videomode`, held to the monitor's range limits). Look a mode up
+  with `video_mode(id)`, never the table; set one in settings with
+  `settings_set_mode()`. The capture box locks to modes the monitor
+  behind it calls out of range: a capture is not proof (devlog 043).
 - hw2's PSRAM (8 MiB, CS on GPIO 0) is `lib/hal/coldmem.h`: cold data
   only, never anything the scanline path or an interrupt reads; retime
   it after any sysclk change (devlog 041). The Waveshare board has none.

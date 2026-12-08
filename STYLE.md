@@ -87,6 +87,7 @@ lib/term/       escape-sequence handling (libvterm state) -> cell grid model
 lib/sixel/      streaming Sixel decoder (pure, no allocation, host-testable)
 lib/qoi/        streaming QOI image encoder (pure, host-testable)
 lib/edid/       monitor EDID + CTA-861 parser (pure, host-testable)
+lib/videomode/  video mode list: fixed + generated for the monitor (pure)
 lib/render/     cell grid + font -> scanlines (pure, host-testable)
 lib/font/       font formats (PSF2) and the embedded default font
 lib/input/      keyboard byte stream -> key events (pure, host-testable)

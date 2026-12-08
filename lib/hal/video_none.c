@@ -29,6 +29,8 @@
 #include "hardware/clocks.h"
 #include "hardware/timer.h"
 
+#include "videomode.h"
+
 /*
  * A pretend 640x480 @ 60 Hz frame: 16 667 us, of which the 45 blank
  * lines of 525 are 45 / 525 x 16 667 = 1429 us.
@@ -45,10 +47,11 @@ static void *scanline_ctx;
 void
 video_init(unsigned mode, video_scanline_fn scanline, void *ctx)
 {
-	if (mode >= VIDEO_MODE_COUNT)
+	/* An empty monitor slot (lib/videomode) has no size: the safe mode. */
+	if (video_mode(mode)->width == 0)
 		mode = VIDEO_MODE_640x480;
-	active_width = video_modes[mode].width;
-	active_height = video_modes[mode].height;
+	active_width = video_mode(mode)->width;
+	active_height = video_mode(mode)->height;
 	video_set_scanline(scanline, ctx);
 }
 

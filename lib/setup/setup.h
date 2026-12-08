@@ -145,6 +145,9 @@ struct setup {
 	unsigned	 running_resolution;	/* mode the hardware is in now */
 	/* Bit n: video mode n is taken on trial (setup_set_trial_modes). */
 	uint32_t	 trial_modes;
+	/* Bit n: mode n is outside the monitor's stated range
+	 * (setup_set_range_modes). */
+	uint32_t	 range_modes;
 	/* How each Port choice reads; nullptr: not offered (setup_set_ports). */
 	const char	*ports[LINE_PORT_COUNT];
 	const char	*monitor;	/* setup_set_monitor; may be nullptr */
@@ -176,6 +179,13 @@ void	setup_begin(struct setup *setup, const struct settings *current,
  * the caller's (app.c). None, until this is called.
  */
 void	setup_set_trial_modes(struct setup *setup, uint32_t modes);
+/*
+ * Which of those the monitor goes further about: its range limits
+ * exclude them (too few or too many frames a second). Still offered,
+ * still on trial, and the Resolution line says so: a capture box locks
+ * to such a mode while the monitor behind it shows "out of range".
+ */
+void	setup_set_range_modes(struct setup *setup, uint32_t modes);
 /* Would saving this SET-UP's video mode start such a trial? */
 bool	setup_mode_on_trial(const struct setup *setup);
 

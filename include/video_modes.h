@@ -1,9 +1,13 @@
 /*
  * video_modes.h — the output resolutions VeeTee can drive.
  *
- * Pure data, shared by hal/video.c (which maps each mode to a libdvi
- * timing and a core voltage) and by SET-UP (which lists them). Index into
- * video_modes[] is what the settings store.
+ * Pure data: the FIXED modes, shared by the video drivers (which map
+ * each to a timing and a core voltage). Their index is what the
+ * settings store. After them come the ids of the "monitor slots", modes
+ * generated at boot for sizes the monitor lists; those, and the lookup
+ * for any id (video_mode()), are lib/videomode's. Nothing but
+ * lib/videomode and the drivers' tables should index
+ * video_modes_fixed[] itself.
  *
  * Every mode runs the system clock at its TMDS bit clock (10 x pixel
  * clock). Budgets below are per line, from measured costs of ~6.8
@@ -68,13 +72,26 @@ enum video_mode_id {
 	VIDEO_MODE_800x600,
 	VIDEO_MODE_1024x768_40,
 	VIDEO_MODE_1024x768_30,
-	VIDEO_MODE_COUNT
+	VIDEO_MODE_FIXED_COUNT,
+	/* Monitor slots (lib/videomode): ids, with no table entry here. */
+	VIDEO_MODE_MONITOR_0 = VIDEO_MODE_FIXED_COUNT,
+	VIDEO_MODE_COUNT = VIDEO_MODE_MONITOR_0 + 6
 };
 
-#define VIDEO_MAX_WIDTH		1280
-#define VIDEO_MAX_HEIGHT	768
+#define VIDEO_MONITOR_SLOTS	(VIDEO_MODE_COUNT - VIDEO_MODE_MONITOR_0)
+/* Ids are bits of a uint32_t in places (the modes on trial), and one
+ * crosses a restart in five bits (board_reboot_trying). */
+static_assert(VIDEO_MODE_COUNT <= 32);
 
-static const struct video_mode video_modes[VIDEO_MODE_COUNT] = {
+/*
+ * The widest and the tallest picture any mode has: not one mode (the
+ * widest is 1280x720, the tallest a monitor's 1280x1024). Line buffers
+ * are sized by the width, the renderer's per-line tables by the height.
+ */
+#define VIDEO_MAX_WIDTH		1280
+#define VIDEO_MAX_HEIGHT	1024
+
+static const struct video_mode video_modes_fixed[VIDEO_MODE_FIXED_COUNT] = {
 	[VIDEO_MODE_640x480] = {"640x480 @ 60 Hz", 640, 480, 60},
 	[VIDEO_MODE_720x480] = {"720x480 @ 60 Hz", 720, 480, 60},
 	[VIDEO_MODE_800x480] = {"800x480 @ 60 Hz", 800, 480, 60},
@@ -91,7 +108,7 @@ static const struct video_mode video_modes[VIDEO_MODE_COUNT] = {
 };
 
 /* The order SET-UP lists them in (the enum's is storage order). */
-static const uint8_t video_mode_order[VIDEO_MODE_COUNT] = {
+static const uint8_t video_mode_order[VIDEO_MODE_FIXED_COUNT] = {
 	VIDEO_MODE_640x480,
 	VIDEO_MODE_640x480_72,
 	VIDEO_MODE_720x480,

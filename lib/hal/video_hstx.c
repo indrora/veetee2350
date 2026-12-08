@@ -94,6 +94,7 @@
 #include "board.h"
 #include "coldmem.h"
 #include "video_modes.h"
+#include "videomode.h"
 
 static_assert(NUM_BANK0_GPIOS == 48, "RP2350B (48 GPIO) build required");
 
@@ -152,7 +153,7 @@ struct hstx_timing {
 	enum vreg_voltage vreg;
 };
 
-static const struct hstx_timing mode_hw[VIDEO_MODE_COUNT] = {
+static const struct hstx_timing mode_hw[VIDEO_MODE_FIXED_COUNT] = {
 	[VIDEO_MODE_640x480] = {16, 96, 48, 640, 10, 2, 33, 480,
 	    false, false, 252'000, VREG_VOLTAGE_1_20},
 	[VIDEO_MODE_720x480] = {16, 62, 60, 720, 9, 6, 30, 480,
@@ -738,12 +739,44 @@ dma_configure(void)
 	irq_set_exclusive_handler(DMA_IRQ_1, scanout_irq);
 }
 
+/*
+ * Core voltage for a generated mode's clock (the fixed modes carry
+ * theirs in the table): the same steps as that table, which follow
+ * PicoDVI's notes: 1.20 V to 300 MHz, 1.25 V to 330, 1.30 V above.
+ */
+static enum vreg_voltage
+vreg_for(uint32_t bit_clk_khz)
+{
+	if (bit_clk_khz <= 300'000)
+		return VREG_VOLTAGE_1_20;
+	if (bit_clk_khz <= 330'000)
+		return VREG_VOLTAGE_1_25;
+	return VREG_VOLTAGE_1_30;
+}
+
 void
 video_init(unsigned mode, video_scanline_fn scanline, void *ctx)
 {
-	if (mode >= VIDEO_MODE_COUNT)
-		mode = VIDEO_MODE_640x480;
-	const struct hstx_timing *timing = &mode_hw[mode];
+	/* A monitor slot's timing (lib/videomode), copied: in RAM. */
+	static struct hstx_timing generated;
+	const struct video_timing *made = video_mode_timing(mode);
+	const struct hstx_timing *timing;
+
+	if (made != nullptr) {
+		generated = (struct hstx_timing){
+			made->h_front, made->h_sync, made->h_back,
+			made->h_active, made->v_front, made->v_sync,
+			made->v_back, made->v_active, made->h_positive,
+			made->v_positive, made->bit_clk_khz,
+			vreg_for(made->bit_clk_khz),
+		};
+		timing = &generated;
+	} else {
+		/* Also an empty slot or a wild id: the safe mode. */
+		if (mode >= VIDEO_MODE_FIXED_COUNT)
+			mode = VIDEO_MODE_640x480;
+		timing = &mode_hw[mode];
+	}
 
 	scanline_fn = scanline;
 	scanline_ctx = ctx;

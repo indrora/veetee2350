@@ -14,11 +14,12 @@
 #include <stdint.h>
 
 #define SETTINGS_MAGIC		0x45455456u	/* "VTEE" little-endian */
-#define SETTINGS_VERSION	13	/* 2 resolution, 3 size, 4 emulation, 5 sixel,
+#define SETTINGS_VERSION	14	/* 2 resolution, 3 size, 4 emulation, 5 sixel,
 				   6 card fonts and schemes, 7 screenshots,
 				   8 printer, 9 sixel depth, 10 hotkeys,
 				   status line, capture, 11 profiler bar,
-				   12 replay newlines, 13 serial line */
+				   12 replay newlines, 13 serial line,
+				   14 monitor modes */
 /*
  * Oldest record settings_upgrade() can read: from version 9 on, fields
  * were only ever appended (just before `crc`), so an older record is a
@@ -216,6 +217,14 @@ struct settings {
 	uint8_t		line_parity;	/* enum line_parity */
 	uint8_t		line_stop_bits;	/* 1 or 2 */
 	uint8_t		line_flow;	/* enum line_flow */
+	/*
+	 * When `resolution` is a monitor slot (videomode.h): the size
+	 * that slot held, since what a slot holds depends on the monitor.
+	 * The boot defines the slot from these before reading any EDID.
+	 * 0 for a fixed mode. Set them with settings_set_mode().
+	 */
+	uint16_t	monitor_width;
+	uint16_t	monitor_height;
 	uint32_t	crc;
 };
 
@@ -224,6 +233,12 @@ void	settings_defaults(struct settings *settings);
 void	settings_seal(struct settings *settings);
 /* True if `settings` is a sealed record of this version. */
 bool	settings_valid(const struct settings *settings);
+/*
+ * Choose video mode `id`: `resolution`, and for a monitor slot the size
+ * it holds now (monitor_width, monitor_height). The only way those
+ * three should be written.
+ */
+void	settings_set_mode(struct settings *settings, unsigned id);
 /*
  * True if `a` and `b` hold the same settings: what saving one over the
  * other would change nothing of. Text fields compare up to their NUL

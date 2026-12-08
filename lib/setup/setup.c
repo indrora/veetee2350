@@ -15,6 +15,7 @@
 #include "render.h"
 #include "term.h"
 #include "video_modes.h"
+#include "videomode.h"
 
 /* Menu colours: VT-style light text on blue, selection inverted. */
 #define MENU_FG		grid_rgb565(230, 230, 230)
@@ -142,8 +143,7 @@ static void
 format_value(const struct setup *setup, unsigned item, char *out, size_t len)
 {
 	const struct settings *work = &setup->work;
-	const struct video_mode *mode = &video_modes[work->resolution %
-	    VIDEO_MODE_COUNT];
+	const struct video_mode *mode = video_mode(work->resolution);
 	unsigned width, height;
 
 	switch (item) {
@@ -151,6 +151,8 @@ format_value(const struct setup *setup, unsigned item, char *out, size_t len)
 		snprintf(out, len, "%s%s", mode->name,
 		    work->resolution == setup->running_resolution ? "" :
 		    setup_mode_on_trial(setup) ?
+		    (setup->range_modes >> work->resolution & 1u) != 0 ?
+		    "  (out of its range; asks to keep)" :
 		    "  (restarts, then asks to keep)" :
 		    "  (restarts when saved)");
 		break;
@@ -874,13 +876,17 @@ change_value(struct setup *setup, int step)
 
 	switch (setup->selected) {
 	case ITEM_RESOLUTION: {
-		/* In SET-UP's order (video_modes.h), not storage order. */
+		/*
+		 * In SET-UP's order, not storage order: the fixed modes,
+		 * then the ones made for this monitor (videomode.h).
+		 */
+		uint8_t ids[VIDEO_MODE_COUNT];
+		unsigned count = video_mode_list(ids);
 		unsigned at = 0;
-		for (unsigned i = 0; i < VIDEO_MODE_COUNT; i++)
-			if (video_mode_order[i] == work->resolution)
+		for (unsigned i = 0; i < count; i++)
+			if (ids[i] == work->resolution)
 				at = i;
-		work->resolution = video_mode_order[cycle(at, VIDEO_MODE_COUNT,
-		    step)];
+		settings_set_mode(work, ids[cycle(at, count, step)]);
 		break;
 	}
 	case ITEM_FONT: {
@@ -1168,6 +1174,13 @@ void
 setup_set_trial_modes(struct setup *setup, uint32_t modes)
 {
 	setup->trial_modes = modes;
+	setup_draw(setup);
+}
+
+void
+setup_set_range_modes(struct setup *setup, uint32_t modes)
+{
+	setup->range_modes = modes;
 	setup_draw(setup);
 }
 

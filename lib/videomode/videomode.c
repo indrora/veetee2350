@@ -1,0 +1,232 @@
+/*
+ * videomode.c -- see videomode.h.
+ */
+#include "videomode.h"
+
+#include <stdio.h>
+#include <string.h>
+
+struct slot {
+	struct video_mode   mode;	/* width 0: empty */
+	struct video_timing timing;
+	char		    name[40];
+};
+
+static struct slot slots[VIDEO_MONITOR_SLOTS];
+
+/*
+ * CVT 1.1, reduced blanking (version 1). Horizontal blanking is 160
+ * pixels whatever the width; vertical is 3 lines of front porch, a
+ * sync whose length tells the monitor the aspect ratio, and a back
+ * porch of at least 6 lines, the whole of it lasting at least 460 us
+ * (time a panel's electronics get between frames). Hsync positive,
+ * vsync negative: that pair is how a monitor knows it is reduced
+ * blanking at all.
+ */
+#define RB_H_FRONT	48u
+#define RB_H_SYNC	32u
+#define RB_H_BACK	80u
+#define RB_H_BLANK	(RB_H_FRONT + RB_H_SYNC + RB_H_BACK)
+#define RB_V_FRONT	3u
+#define RB_V_BACK_MIN	6u
+#define RB_V_BLANK_US	460u
+
+/* CVT's vsync length for an aspect ratio; 10 for one it has no code for. */
+static unsigned
+sync_lines(unsigned width, unsigned height)
+{
+	if (width * 3 == height * 4)
+		return 4;		/* 4:3 */
+	if (width * 9 == height * 16)
+		return 5;		/* 16:9 */
+	if (width * 10 == height * 16)
+		return 6;		/* 16:10 */
+	if (width * 4 == height * 5 || width * 9 == height * 15)
+		return 7;		/* 5:4, 15:9 */
+	return 10;
+}
+
+bool
+videomode_fit(unsigned width, unsigned height, unsigned max_refresh,
+    struct video_timing *timing, unsigned *refresh_hz)
+{
+	/* Even widths only: the renderer draws two pixels at a time. */
+	if (width < 320 || width > VIDEO_MAX_WIDTH || (width & 1u) != 0 ||
+	    height < 200 || height > VIDEO_MAX_HEIGHT || max_refresh == 0)
+		return false;
+	if (max_refresh > VIDEOMODE_MAX_REFRESH)
+		max_refresh = VIDEOMODE_MAX_REFRESH;
+
+	const unsigned h_total = width + RB_H_BLANK;
+	const unsigned sync = sync_lines(width, height);
+	unsigned v_total = 0;
+	uint32_t bit_khz = 0;
+	uint32_t millihertz = 0;
+
+	/*
+	 * The slowest clock that reaches max_refresh; or, none doing so,
+	 * the fastest clock with the least blanking, which is the most
+	 * frames a second there are to be had (the rate only rises with
+	 * the clock: blanking grows by a line every few MHz, the lines a
+	 * second by far more).
+	 */
+	for (uint32_t khz = VIDEOMODE_MIN_BIT_KHZ;
+	    khz <= VIDEOMODE_MAX_BIT_KHZ; khz += VIDEOMODE_STEP_BIT_KHZ) {
+		const uint64_t pixel_hz = (uint64_t)khz * 100u;
+		/* Lines in 460 us, rounded up as CVT does (floor + 1). */
+		unsigned blank = (unsigned)(pixel_hz * RB_V_BLANK_US /
+		    ((uint64_t)h_total * 1'000'000u)) + 1;
+		if (blank < RB_V_FRONT + sync + RB_V_BACK_MIN)
+			blank = RB_V_FRONT + sync + RB_V_BACK_MIN;
+		const unsigned least = height + blank;
+
+		bit_khz = khz;
+		v_total = least;
+		millihertz = (uint32_t)(pixel_hz * 1000u /
+		    ((uint64_t)h_total * least));
+		if (millihertz >= max_refresh * 1000u) {
+			/* More lines than the least: pad the back porch
+			 * until the rate is the one asked for. */
+			v_total = (unsigned)((pixel_hz + (uint64_t)h_total *
+			    max_refresh / 2) / ((uint64_t)h_total *
+			    max_refresh));
+			if (v_total < least)
+				v_total = least;
+			millihertz = (uint32_t)(pixel_hz * 1000u /
+			    ((uint64_t)h_total * v_total));
+			break;
+		}
+	}
+	const unsigned rounded = (millihertz + 500u) / 1000u;
+	if (rounded < VIDEOMODE_MIN_REFRESH)
+		return false;
+
+	*timing = (struct video_timing){
+		.h_front = RB_H_FRONT, .h_sync = RB_H_SYNC,
+		.h_back = RB_H_BACK, .h_active = (uint16_t)width,
+		.v_front = RB_V_FRONT, .v_sync = (uint16_t)sync,
+		.v_back = (uint16_t)(v_total - height - RB_V_FRONT - sync),
+		.v_active = (uint16_t)height,
+		.h_positive = true, .v_positive = false,
+		.bit_clk_khz = bit_khz,
+	};
+	*refresh_hz = rounded;
+	return true;
+}
+
+const struct video_mode *
+video_mode(unsigned id)
+{
+	if (video_mode_is_monitor(id))
+		return &slots[id - VIDEO_MODE_MONITOR_0].mode;
+	if (id >= VIDEO_MODE_FIXED_COUNT)
+		id = VIDEO_MODE_640x480;
+	return &video_modes_fixed[id];
+}
+
+const struct video_timing *
+video_mode_timing(unsigned id)
+{
+	if (!video_mode_is_monitor(id) ||
+	    slots[id - VIDEO_MODE_MONITOR_0].mode.width == 0)
+		return nullptr;
+	return &slots[id - VIDEO_MODE_MONITOR_0].timing;
+}
+
+bool
+video_mode_define(unsigned id, unsigned width, unsigned height)
+{
+	if (!video_mode_is_monitor(id))
+		return false;
+	struct slot *slot = &slots[id - VIDEO_MODE_MONITOR_0];
+	unsigned refresh;
+
+	memset(slot, 0, sizeof(*slot));
+	if (!videomode_fit(width, height, VIDEOMODE_MAX_REFRESH,
+	    &slot->timing, &refresh))
+		return false;
+	snprintf(slot->name, sizeof(slot->name), "%ux%u @ %u Hz (monitor)",
+	    width, height, refresh);
+	slot->mode = (struct video_mode){slot->name, (uint16_t)width,
+	    (uint16_t)height, (uint8_t)refresh};
+	return true;
+}
+
+/* Is there a mode of this size among the fixed ones, or in a slot? */
+static bool
+have_size(unsigned width, unsigned height)
+{
+	for (unsigned id = 0; id < VIDEO_MODE_COUNT; id++) {
+		const struct video_mode *mode = video_mode(id);
+		if (mode->width == width && mode->height == height)
+			return true;
+	}
+	return false;
+}
+
+/*
+ * Is slot `id`'s timing one the monitor says it can show? Its range
+ * limits are whole Hz and kHz, so compare rounded the kind way: a line
+ * rate of 31.4 kHz passes a 31 kHz floor.
+ */
+static bool
+in_range(const struct edid_info *info, unsigned id)
+{
+	const struct slot *slot = &slots[id - VIDEO_MODE_MONITOR_0];
+	const struct video_timing *timing = &slot->timing;
+	unsigned refresh = slot->mode.refresh_hz;
+
+	if (!info->has_range)
+		return refresh >= VIDEOMODE_ASSUMED_MIN_REFRESH;
+	unsigned h_total = timing->h_front + timing->h_sync +
+	    timing->h_back + timing->h_active;
+	unsigned line_hz = timing->bit_clk_khz * 100u / h_total;
+
+	return refresh >= info->min_v_hz && refresh <= info->max_v_hz &&
+	    line_hz >= info->min_h_khz * 1000u &&
+	    line_hz <= info->max_h_khz * 1000u + 999u;
+}
+
+void
+video_modes_from_edid(const struct edid_info *info, int pinned)
+{
+	unsigned next = VIDEO_MODE_MONITOR_0;
+
+	for (unsigned id = VIDEO_MODE_MONITOR_0; id < VIDEO_MODE_COUNT; id++)
+		if ((int)id != pinned)
+			memset(&slots[id - VIDEO_MODE_MONITOR_0], 0,
+			    sizeof(slots[0]));
+	for (unsigned i = 0; i < info->mode_count; i++) {
+		const struct edid_mode *listed = &info->modes[i];
+
+		if (listed->interlaced ||
+		    have_size(listed->width, listed->height))
+			continue;
+		if ((int)next == pinned)
+			next++;
+		if (next >= VIDEO_MODE_COUNT)
+			break;
+		/* A size we can't do, or can only do out of the monitor's
+		 * range, leaves the slot for the next one. */
+		if (!video_mode_define(next, listed->width, listed->height))
+			continue;
+		if (in_range(info, next))
+			next++;
+		else
+			memset(&slots[next - VIDEO_MODE_MONITOR_0], 0,
+			    sizeof(slots[0]));
+	}
+}
+
+unsigned
+video_mode_list(uint8_t ids[VIDEO_MODE_COUNT])
+{
+	unsigned count = 0;
+
+	for (unsigned i = 0; i < VIDEO_MODE_FIXED_COUNT; i++)
+		ids[count++] = video_mode_order[i];
+	for (unsigned id = VIDEO_MODE_MONITOR_0; id < VIDEO_MODE_COUNT; id++)
+		if (video_mode(id)->width != 0)
+			ids[count++] = (uint8_t)id;
+	return count;
+}

@@ -60,6 +60,7 @@
 #include "board.h"
 #include "coldmem.h"
 #include "video_modes.h"
+#include "videomode.h"
 
 /*
  * Guard against the build silently targeting the 30-GPIO RP2350A: then
@@ -204,7 +205,7 @@ static struct dvi_timing timing_1024x768p_30hz_rb = {
 static const struct {
 	const struct dvi_timing	*timing;
 	enum vreg_voltage	 vreg;
-} mode_hw[VIDEO_MODE_COUNT] = {
+} mode_hw[VIDEO_MODE_FIXED_COUNT] = {
 	[VIDEO_MODE_640x480] = {&dvi_timing_640x480p_60hz, VREG_VOLTAGE_1_20},
 	[VIDEO_MODE_720x480] = {&dvi_timing_720x480p_60hz, VREG_VOLTAGE_1_20},
 	[VIDEO_MODE_800x480] = {&dvi_timing_800x480p_60hz, VREG_VOLTAGE_1_20},
@@ -512,12 +513,55 @@ video_line_budget(void)
 	return line_budget;
 }
 
+/*
+ * A monitor slot's timing (lib/videomode), copied into libdvi's shape.
+ * In RAM like the timings above: core 1's DMA IRQ reads it. NOT YET RUN
+ * ON THIS DRIVER (the Waveshare board has no DDC, so nothing fills a
+ * slot there; a saved one from another board would still boot here).
+ */
+static struct dvi_timing timing_generated;
+
+/* Core voltage for a generated mode's clock: the steps of mode_hw[]. */
+static enum vreg_voltage
+vreg_for(uint32_t bit_clk_khz)
+{
+	if (bit_clk_khz <= 300'000)
+		return VREG_VOLTAGE_1_20;
+	if (bit_clk_khz <= 330'000)
+		return VREG_VOLTAGE_1_25;
+	return VREG_VOLTAGE_1_30;
+}
+
 void
 video_init(unsigned mode, video_scanline_fn scanline, void *ctx)
 {
-	if (mode >= VIDEO_MODE_COUNT)
-		mode = VIDEO_MODE_640x480;
-	const struct dvi_timing *timing = mode_hw[mode].timing;
+	const struct video_timing *made = video_mode_timing(mode);
+	const struct dvi_timing *timing;
+	enum vreg_voltage vreg;
+
+	if (made != nullptr) {
+		timing_generated = (struct dvi_timing){
+			.h_sync_polarity = made->h_positive,
+			.h_front_porch = made->h_front,
+			.h_sync_width = made->h_sync,
+			.h_back_porch = made->h_back,
+			.h_active_pixels = made->h_active,
+			.v_sync_polarity = made->v_positive,
+			.v_front_porch = made->v_front,
+			.v_sync_width = made->v_sync,
+			.v_back_porch = made->v_back,
+			.v_active_lines = made->v_active,
+			.bit_clk_khz = made->bit_clk_khz,
+		};
+		timing = &timing_generated;
+		vreg = vreg_for(made->bit_clk_khz);
+	} else {
+		/* Also an empty slot or a wild id: the safe mode. */
+		if (mode >= VIDEO_MODE_FIXED_COUNT)
+			mode = VIDEO_MODE_640x480;
+		timing = mode_hw[mode].timing;
+		vreg = mode_hw[mode].vreg;
+	}
 
 	scanline_fn = scanline;
 	scanline_ctx = ctx;
@@ -537,7 +581,7 @@ video_init(unsigned mode, video_scanline_fn scanline, void *ctx)
 #ifdef VEETEE_FLASH_PROBE
 	board_flash_probe_reference();
 #endif
-	vreg_set_voltage(mode_hw[mode].vreg);
+	vreg_set_voltage(vreg);
 	busy_wait_ms(10);
 	board_flash_timing_transition(sys_hz > clock_get_hz(clk_sys) ?
 	    sys_hz : clock_get_hz(clk_sys));

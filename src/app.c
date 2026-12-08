@@ -53,6 +53,7 @@
 #include "usbhost.h"
 #include "usbio.h"
 #include "video.h"
+#include "videomode.h"
 
 #include "pico.h"
 #include "pico/time.h"
@@ -60,6 +61,9 @@
 #include "hardware/structs/watchdog.h"
 
 static_assert(sizeof(struct settings) <= FLASHCFG_MAX);
+/* The renderer is pure and can't include video_modes.h to say so. */
+static_assert(RENDER_MAX_WIDTH >= VIDEO_MAX_WIDTH &&
+    RENDER_MAX_HEIGHT >= VIDEO_MAX_HEIGHT);
 
 #define BOOTSEL_POLL_MS		50
 #define BOOTSEL_HOLD_MS		1000	/* down this long: a hold, not a tap */
@@ -350,9 +354,32 @@ trial_modes(void)
 	uint32_t modes = 0;
 
 	for (unsigned id = 0; id < VIDEO_MODE_COUNT; id++) {
-		const struct video_mode *mode = &video_modes[id];
+		const struct video_mode *mode = video_mode(id);
+		/* (An empty monitor slot is never offered: no matter.) */
 		if (id != VIDEO_MODE_640x480 && !edid_lists_mode(&monitor,
 		    mode->width, mode->height, mode->refresh_hz))
+			modes |= 1u << id;
+	}
+	return modes;
+}
+
+/*
+ * Of those, the ones the monitor's range limits rule out: a refresh
+ * rate below or above what it says it takes. (Frames a second only:
+ * that is what the fixed modes get wrong, 24 to 40 Hz against a
+ * typical 56 to 61.) SET-UP says so; they stay on offer, because a
+ * range is a promise, not a wall, and the trial costs nothing.
+ */
+static uint32_t
+range_modes(void)
+{
+	uint32_t modes = 0;
+
+	if (!monitor.has_range)
+		return 0;
+	for (unsigned id = 0; id < VIDEO_MODE_COUNT; id++) {
+		unsigned refresh = video_mode(id)->refresh_hz;
+		if (refresh < monitor.min_v_hz || refresh > monitor.max_v_hz)
 			modes |= 1u << id;
 	}
 	return modes;
@@ -374,8 +401,8 @@ show_trial(void)
 	    "\r\n"
 	    "  Any other key, or no key, goes back to\r\n"
 	    "  %s.\r\n",
-	    video_modes[running_resolution].name,
-	    video_modes[trial_previous].name);
+	    video_mode(running_resolution)->name,
+	    video_mode(trial_previous)->name);
 
 	term_feed(&term, (const uint8_t *)text, (size_t)len);
 }
@@ -387,7 +414,7 @@ end_trial(bool keep)
 
 	if (VEETEE_DEBUG_BUILD)
 		usbio_printf("[trial] %s %s\r\n", keep ? "kept" : "left",
-		    video_modes[running_resolution].name);
+		    video_mode(running_resolution)->name);
 	if (keep) {
 		/* settings is what flash holds, but for the mode. */
 		settings_seal(&settings);
@@ -577,7 +604,7 @@ static uint8_t monitor_raw[2][EDID_BLOCK_SIZE];
 static uint8_t monitor_raw_blocks;
 
 static void
-read_monitor(void)
+read_edid(void)
 {
 	static_assert(DDC_BLOCK_SIZE == EDID_BLOCK_SIZE);
 
@@ -614,6 +641,32 @@ read_monitor(void)
 }
 
 /*
+ * The monitor slot the saved settings name, or -1: defined from the
+ * size they hold before any EDID is read (app_init), so the monitor's
+ * list is fitted around it and never moves it.
+ */
+static int pinned_slot = -1;
+
+/*
+ * Read the monitor's EDID, once, and make video modes for the sizes it
+ * lists (videomode.h). With no EDID that leaves just the pinned slot.
+ * Normally called behind the splash; a boot that is to try one of
+ * those modes needs the list before it has a picture, and calls it
+ * first (app_init).
+ */
+static void
+read_monitor(void)
+{
+	static bool done;
+
+	if (done)
+		return;
+	done = true;
+	read_edid();
+	video_modes_from_edid(&monitor, pinned_slot);
+}
+
+/*
  * The monitor in words, for SET-UP's Display page (setup_set_monitor):
  * who it is and every mode its EDID lists, biggest first as the ROM
  * gives them, interlaced ones marked. Into a static buffer, since SET-UP
@@ -643,7 +696,19 @@ monitor_words(void)
 		    mode->interlaced ? "i" : "", mode->refresh_hz);
 	}
 	if (monitor.mode_count == 0 && len > 0 && (size_t)len < size)
-		snprintf(words + len, size - (size_t)len, " nothing");
+		len += snprintf(words + len, size - (size_t)len, " nothing");
+	/* The limits the modes made for it are held to (videomode.h). */
+	if (len > 0 && (size_t)len < size) {
+		if (monitor.has_range)
+			snprintf(words + len, size - (size_t)len,
+			    ".  Range: %u-%u Hz, %u-%u kHz.",
+			    monitor.min_v_hz, monitor.max_v_hz,
+			    monitor.min_h_khz, monitor.max_h_khz);
+		else
+			snprintf(words + len, size - (size_t)len,
+			    ".  No range given: taken as %u Hz or more.",
+			    VIDEOMODE_ASSUMED_MIN_REFRESH);
+	}
 	return words;
 }
 
@@ -704,9 +769,9 @@ describe_monitor(char *out, size_t size)
 	if (len > 0 && (size_t)len < size)
 		snprintf(out + len, size - (size_t)len, "; this mode: %s",
 		    edid_lists_mode(&monitor,
-		    video_modes[running_resolution].width,
-		    video_modes[running_resolution].height,
-		    video_modes[running_resolution].refresh_hz) ?
+		    video_mode(running_resolution)->width,
+		    video_mode(running_resolution)->height,
+		    video_mode(running_resolution)->refresh_hz) ?
 		    "listed" : "not listed");
 }
 
@@ -1073,6 +1138,7 @@ enter_setup(void)
 	setup_begin(&setup, &settings, &setup_grid, &term.font,
 	    running_resolution);
 	setup_set_trial_modes(&setup, trial_modes());
+	setup_set_range_modes(&setup, range_modes());
 	setup_set_ports(&setup, machine.serial[0].label,
 	    machine.serial[1].label);
 	setup_set_monitor(&setup, monitor_words());
@@ -1159,8 +1225,11 @@ save_work(void)
 {
 	struct settings record = setup.work;
 
-	if (setup_mode_on_trial(&setup))
+	if (setup_mode_on_trial(&setup)) {
 		record.resolution = settings.resolution;
+		record.monitor_width = settings.monitor_width;
+		record.monitor_height = settings.monitor_height;
+	}
 	settings_seal(&record);
 	bool written = flashcfg_write(&record, sizeof(record));
 	if (VEETEE_DEBUG_BUILD) {
@@ -2029,14 +2098,40 @@ app_init(void)
 	 * mode", above)? Never on the boot that fell back to defaults.
 	 */
 	int trying = board_boot_trial();
-	if (!fell_back && trying >= 0 && trying < VIDEO_MODE_COUNT &&
-	    trying != settings.resolution) {
+	/*
+	 * A saved monitor mode: make its slot from the size saved with it.
+	 * No EDID needed, so the picture doesn't wait for one, and a
+	 * monitor that won't answer today still gets yesterday's mode.
+	 * (settings_valid saw to it that a timing exists.)
+	 */
+	if (video_mode_is_monitor(settings.resolution)) {
+		if (video_mode_define(settings.resolution,
+		    settings.monitor_width, settings.monitor_height))
+			pinned_slot = settings.resolution;
+		else
+			settings_set_mode(&settings, VIDEO_MODE_640x480);
+	}
+	bool try_it = !fell_back && trying >= 0 &&
+	    trying < VIDEO_MODE_COUNT && trying != settings.resolution;
+	/*
+	 * A monitor mode on trial crossed the restart as a slot number
+	 * only. What is in that slot is the monitor's to say, so ask it
+	 * now (25 ms, on this one boot); the same EDID around the same
+	 * pinned slot gives the table SET-UP chose from. If the slot comes
+	 * up empty (no answer this time), there is nothing to try.
+	 */
+	if (try_it && video_mode_is_monitor((unsigned)trying)) {
+		read_monitor();
+		try_it = video_mode((unsigned)trying)->width != 0;
+	}
+	if (try_it) {
 		in_trial = true;
 		trial_previous = settings.resolution;
-		settings.resolution = (uint8_t)trying;
+		/* Size too: Enter writes `settings` as they stand. */
+		settings_set_mode(&settings, (unsigned)trying);
 	}
 	running_resolution = settings.resolution;
-	const struct video_mode *mode = &video_modes[running_resolution];
+	const struct video_mode *mode = video_mode(running_resolution);
 	render_set_screen(&render, mode->width, mode->height);
 	/*
 	 * Video first, SD card second. Start on a built-in font, bring the

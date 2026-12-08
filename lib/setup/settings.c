@@ -11,6 +11,7 @@
 #include "keys.h"
 #include "term.h"
 #include "video_modes.h"
+#include "videomode.h"
 
 static const struct {
 	const char	*name;
@@ -149,6 +150,32 @@ settings_same(const struct settings *a, const struct settings *b)
 	return memcmp(&left, &right, sizeof(left)) == 0;
 }
 
+void
+settings_set_mode(struct settings *settings, unsigned id)
+{
+	const struct video_mode *mode = video_mode(id);
+	bool slot = video_mode_is_monitor(id);
+
+	settings->resolution = (uint8_t)id;
+	settings->monitor_width = slot ? mode->width : 0;
+	settings->monitor_height = slot ? mode->height : 0;
+}
+
+/*
+ * A monitor slot's saved size must be one a timing can be made for, or
+ * the boot would have nothing to show it with. A fixed mode's is unused.
+ */
+static bool
+mode_size_ok(const struct settings *settings)
+{
+	struct video_timing timing;
+	unsigned refresh;
+
+	return !video_mode_is_monitor(settings->resolution) ||
+	    videomode_fit(settings->monitor_width, settings->monitor_height,
+	    VIDEOMODE_MAX_REFRESH, &timing, &refresh);
+}
+
 bool
 settings_valid(const struct settings *settings)
 {
@@ -157,6 +184,7 @@ settings_valid(const struct settings *settings)
 	    settings->size == sizeof(*settings) &&
 	    settings->scheme < SCHEME_COUNT &&
 	    settings->resolution < VIDEO_MODE_COUNT &&
+	    mode_size_ok(settings) &&
 	    settings->term_size < SIZE_COUNT &&
 	    settings->emulation < EMU_COUNT &&
 	    settings->colour_depth < DEPTH_COUNT &&
@@ -226,6 +254,8 @@ fields_end(unsigned version)
 		return offsetof(struct settings, profiler_bar) + 1;
 	case 12:
 		return offsetof(struct settings, replay_newlines) + 1;
+	case 13:
+		return offsetof(struct settings, line_flow) + 1;
 	default:
 		return 0;
 	}

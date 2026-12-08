@@ -19,9 +19,9 @@
 #include "grid.h"
 
 /* Largest screen the renderer supports: the widest and the tallest of
- * video_modes.h (1280x720 and 1024x768), not one mode. */
+ * video_modes.h (VIDEO_MAX_WIDTH, VIDEO_MAX_HEIGHT), not one mode. */
 #define RENDER_MAX_WIDTH	1280
-#define RENDER_MAX_HEIGHT	768
+#define RENDER_MAX_HEIGHT	1024
 
 /* Every combination of enum cell_attr bits (5 bits today). */
 #define RENDER_ATTR_COMBOS	32

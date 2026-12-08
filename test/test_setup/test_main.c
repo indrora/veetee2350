@@ -18,6 +18,7 @@
 #include "setup.h"
 #include "term.h"
 #include "video_modes.h"
+#include "videomode.h"
 
 static struct font font;
 static struct grid grid;
@@ -60,6 +61,46 @@ test_settings_crc(void)
 	TEST_ASSERT_FALSE(settings_valid(&settings));
 	settings_seal(&settings);
 	TEST_ASSERT_TRUE(settings_valid(&settings));
+}
+
+static bool on_screen(const char *needle);	/* below */
+
+/*
+ * Modes made for the monitor (lib/videomode) follow the fixed ones in
+ * the Resolution list, and choosing one records its size: a slot's
+ * number alone means nothing to the next boot.
+ */
+static void
+test_monitor_modes(void)
+{
+	struct edid_info info = {.has_range = true, .min_v_hz = 24,
+	    .max_v_hz = 75, .min_h_khz = 15, .max_h_khz = 80};
+
+	info.modes[info.mode_count++] = (struct edid_mode){
+		.width = 1152, .height = 864, .refresh_hz = 60};
+	video_modes_from_edid(&info, -1);
+
+	press(KEY_ENTER, 0);		/* Display, on Resolution */
+	press(KEY_LEFT, 0);		/* wraps to the last: the slot */
+	TEST_ASSERT_EQUAL(VIDEO_MODE_MONITOR_0, setup.work.resolution);
+	TEST_ASSERT_EQUAL(1152, setup.work.monitor_width);
+	TEST_ASSERT_EQUAL(864, setup.work.monitor_height);
+	TEST_ASSERT_TRUE(on_screen("1152x864 @ 32 Hz (monitor)"));
+	settings_seal(&setup.work);
+	TEST_ASSERT_TRUE(settings_valid(&setup.work));
+	/* A slot with a size no timing can be made for is not valid. */
+	setup.work.monitor_width = 1920;
+	settings_seal(&setup.work);
+	TEST_ASSERT_FALSE(settings_valid(&setup.work));
+	setup.work.monitor_width = 1152;
+
+	press(KEY_LEFT, 0);		/* back among the fixed modes */
+	TEST_ASSERT_EQUAL(VIDEO_MODE_1280x720_24, setup.work.resolution);
+	TEST_ASSERT_EQUAL(0, setup.work.monitor_width);
+	TEST_ASSERT_EQUAL(0, setup.work.monitor_height);
+
+	info.mode_count = 0;		/* leave no slots for other tests */
+	video_modes_from_edid(&info, -1);
 }
 
 static void
@@ -281,6 +322,10 @@ test_trial_modes(void)
 	TEST_ASSERT_FALSE(setup_mode_on_trial(&setup));
 	press(KEY_RIGHT, 0);		/* 640x480 @ 72: in the mask */
 	TEST_ASSERT_TRUE(setup_mode_on_trial(&setup));
+	/* ...and said to be out of the monitor's range, once it is. */
+	TEST_ASSERT_TRUE(on_screen("(restarts, then asks to keep)"));
+	setup_set_range_modes(&setup, 1u << VIDEO_MODE_640x480_72);
+	TEST_ASSERT_TRUE(on_screen("(out of its range; asks to keep)"));
 	press(KEY_RIGHT, 0);		/* 720x480: not in it */
 	TEST_ASSERT_FALSE(setup_mode_on_trial(&setup));
 }
@@ -975,6 +1020,7 @@ main(void)
 	RUN_TEST(test_comms_page);
 	RUN_TEST(test_settings_crc);
 	RUN_TEST(test_navigation_and_values);
+	RUN_TEST(test_monitor_modes);
 	RUN_TEST(test_toggles_and_actions);
 	RUN_TEST(test_exit_prompt);
 	RUN_TEST(test_settings_same);

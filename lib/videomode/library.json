@@ -1,0 +1,8 @@
+{
+  "name": "videomode",
+  "version": "0.1.0",
+  "description": "The video mode list: fixed modes plus ones generated for the monitor (pure, no allocation)",
+  "build": {
+    "flags": "-Os"
+  }
+}
