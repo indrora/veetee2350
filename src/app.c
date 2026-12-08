@@ -1401,6 +1401,17 @@ usb_keyboard_event(const char *text, void *ctx)
 	(void)ctx;
 	if (VEETEE_DEBUG_BUILD)
 		usbio_printf("[usb] %s (%s)\r\n", text, usbhost_refresh());
+	/*
+	 * A keyboard came or went: no key is down any more, whatever the
+	 * last report said. A keyboard that goes away with a key held (or
+	 * is dropped as a ghost, usbhost.c) never sends the release, and
+	 * the key would auto-repeat for ever. An empty report says "all
+	 * up" to hidkbd; releases make no events.
+	 */
+	static const uint8_t all_up[8];
+	struct key_event unused[HIDKBD_KEYS];
+	(void)hidkbd_report(&usb_keyboard, all_up, sizeof(all_up), now_ms(),
+	    unused, HIDKBD_KEYS);
 	term_status_message(&term, text, now_ms());
 }
 

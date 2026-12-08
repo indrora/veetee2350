@@ -404,6 +404,10 @@ buys (more Sixel pages, scrollback, colour depth).
   `render_pause` waited for a renderer that may have yielded to the
   main loop it is called from: not latent, it hung about one save in
   eight on hw2. It polls now (`render.while_paused`); both drivers.
+- TODO (user, 2026-12-07): **hw2's second UART.** UART0 is the
+  Cisco-style (RJ45 console pinout) port, UART1 the three-pin header
+  on the board. Both belong in `struct machine` and step 1b's
+  `struct line_driver`; today only one line exists.
 - TODO (user, 2026-12-07): **use the splash's three seconds.** The EDID
   read already happens behind it. Move what else can go there: USB
   host bring-up and keyboard enumeration, the card scan, anything that

@@ -136,6 +136,29 @@ The fix: `render_pause` polls while it waits (`render.while_paused`,
 which the app points at `video_poll`; lib/render stays ignorant of the
 hal). Now nothing the main loop does can wait on a masked renderer.
 
+## Third sequel: S on a real keyboard
+
+"Press S at any time in SET-UP and it flickers for ever." Every test
+of mine pressed S through the automation HID, which presses and lets
+go. The user's S came from a USB keyboard, and those auto-repeat in
+our own code (hidkbd). A save masks interrupts for ~45 ms; with S
+still down the repeat fires, and that is another save, and another.
+Through back-to-back stalls PIO-USB's host stops hearing the keyboard
+at all (the log: "no answer for 1500 ms: dropped", over and over), so
+the release never arrives, and nothing told hidkbd the keyboard had
+gone. The board erased its settings sector about twenty times a
+second until reset.
+
+Two fixes, either enough alone:
+
+- `flashcfg_write` does nothing when flash already holds those bytes.
+  A repeated save is free, and the sector is spared.
+- A keyboard that attaches or goes away means "all keys up" to hidkbd,
+  so a key held at that moment can't repeat for ever.
+
+Not explained: whether one stall alone upsets the USB host. F4 (one
+save, then out) has always worked from the same keyboard.
+
 ## Not done
 
 - The Waveshare board. No EDID read has been tried there, so every mode

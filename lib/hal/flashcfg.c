@@ -48,6 +48,25 @@ bool __no_inline_not_in_flash_func(flashcfg_write)(const void *src, size_t len)
 
 	if (!video_flash_safe() || len > sizeof(page_buffer))
 		return false;
+
+	/*
+	 * Already there: nothing to do. Not only to spare the sector. An
+	 * erase masks interrupts for ~45 ms, and everything that lives on
+	 * interrupts pays (three frames of picture, the USB host's frame
+	 * timer); a save that repeats must not make the board pay again
+	 * each time. It did: S held on a USB keyboard in SET-UP auto-
+	 * repeats, each repeat was another erase, the keyboard stopped
+	 * being heard through the stalls so its release never arrived, and
+	 * the board saved 20 times a second until reset (devlog 038, third
+	 * sequel). By hand for the reason at the end of this function.
+	 */
+	const uint8_t *already = &_EEPROM_start;
+	const uint8_t *asked = src;
+	size_t same = 0;
+	while (same < len && already[same] == asked[same])
+		same++;
+	if (same == len)
+		return true;
 	size_t padded = (len + FLASH_PAGE_SIZE - 1) & ~(size_t)(FLASH_PAGE_SIZE - 1);
 	memset(page_buffer, 0xff, padded);
 	memcpy(page_buffer, src, len);
