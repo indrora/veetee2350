@@ -1,10 +1,11 @@
 # 049: scrollback, in the PSRAM
 
-No picture: the cable is on the real monitor, so the capture box sees
-black. Flashed (`console-debug`, hw2); host tests (191), seven builds.
-**It works on a real display**: 200 numbered lines down the UART,
-Shift+PageUp, and the old ones came back. That is the whole bench
-report so far; nothing below about speed has been measured.
+![Scrollback: lines 14 to 37 of 400, 363 lines back](img/049-scrollback.jpg)
+
+363 lines back in 400 numbered ones, sent down the UART (the capture
+box crops the top row). Flashed (`console-debug`, hw2); host tests
+(191), seven builds. It was first seen working on a real monitor, then
+here.
 
 hw2 has 8 MiB of PSRAM that until now held nothing but its own test
 pattern (devlog 041). Three of them are now the terminal's history.
@@ -73,12 +74,29 @@ adapter, `line:go`, and the debug log said `63 waiting`, three times
 21 bytes. A way to find which port a board is listening on without
 being able to see its screen.
 
+## Measured
+
+From the debug build's `[scroll]` line, at 80x24 with short lines:
+
+| | |
+| --- | --- |
+| a screenful out of the PSRAM into the view | 200 to 475 us |
+| heap free with the view allocated | 32 664 bytes |
+
+So paging is nothing: under half a millisecond, a thirtieth of a frame.
+That is reads of trimmed lines, mostly from the XIP cache's good side;
+full-width lines will cost more, in proportion.
+
+The heap figure is not an accident. The Sixel pool takes what the heap
+has left less a reserve of one screen of cells plus a margin
+(`graphics_acquire`), and one screen of cells is exactly what the view
+is. The reserve was put there for a DECCRA copy; the two would only
+collide if a rectangle copy ran while someone was paging. If the heap
+is in pieces the view fails with a status message, not a crash.
+
 ## Not known yet
 
-- What the PSRAM write costs a fast scroll. At 115200 baud the line is
-  the limit and it cannot show; over USB it might.
-- Heap for the view (about 50 KB) when the Sixel pool is full.
+- What the PSRAM *write* costs a fast scroll. At 115200 baud the line
+  is the limit and it cannot show; over USB it might.
+- The view at the big grids (160x45, 120x67), measured.
 - The Waveshare board (no PSRAM: Shift+PageUp should say so).
-
-Debug builds log `[scroll] N back of M, drawn in U us, heap H free` on
-every draw of the view, which will answer the first two.
