@@ -1517,6 +1517,259 @@ test_usb_key_bytes(void)
 	TEST_ASSERT_EQUAL(0, reply_len);
 }
 
+/* --- scrollback ------------------------------------------------------- */
+
+/* Enough for a few hundred 80-column lines; uint32_t for the alignment. */
+static uint32_t history[64 * 1024];
+
+/* Print `count` numbered lines, "line 0" first, each ending in CR LF. */
+static void
+feed_lines(unsigned count)
+{
+	char text[24];
+
+	for (unsigned line = 0; line < count; line++) {
+		snprintf(text, sizeof(text), "line %u\r\n", line);
+		feed(text);
+	}
+}
+
+/* The number on a "line N" row of `grid`, or -1 if it isn't one. */
+static int
+line_number(struct grid *grid, unsigned row)
+{
+	const struct cell *cells = grid_row(grid, row);
+	int number = 0;
+	unsigned col = 5;
+
+	if (cells[0].glyph != glyph('l') || cells[4].glyph != glyph(' '))
+		return -1;
+	if ((cells[col].attr & CELL_ERASED) != 0)
+		return -1;
+	for (; col < grid->cols && (cells[col].attr & CELL_ERASED) == 0; col++) {
+		unsigned digit = 0;
+
+		while (digit < 10 && cells[col].glyph != glyph('0' + digit))
+			digit++;
+		if (digit == 10)
+			return -1;
+		number = number * 10 + (int)digit;
+	}
+	return number;
+}
+
+/* The ring on its own: trimming, the fill, wrapping, widths. */
+static void
+test_scrollback_ring(void)
+{
+	static uint32_t memory[3 * (16 + 8 * 8) / 4];	/* three 8-col slots */
+	struct scrollback ring;
+	struct cell blank = grid_make_cell(1, 0xffff, 0x0000, CELL_ERASED);
+	struct cell bar = grid_make_cell(2, 0x0000, 0x07e0, 0);
+	struct cell line[8], out[10];
+	uint8_t attr = 0;
+
+	scrollback_init(&ring, memory, sizeof(memory));
+	/* No width yet: holds nothing, and says so harmlessly. */
+	scrollback_push(&ring, line, 8, ROW_NORMAL, blank);
+	TEST_ASSERT_EQUAL_UINT(0, ring.count);
+	TEST_ASSERT_FALSE(scrollback_read(&ring, 0, out, 8, &attr, blank));
+
+	scrollback_clear(&ring, 8);
+	TEST_ASSERT_EQUAL_UINT(3, ring.capacity);
+
+	/* "AB" then a tail of green bar: two cells stored, bar as fill. */
+	for (unsigned col = 0; col < 8; col++)
+		line[col] = bar;
+	line[0] = grid_make_cell('A', 0xffff, 0, 0);
+	line[1] = grid_make_cell('B', 0xffff, 0, 0);
+	scrollback_push(&ring, line, 8, ROW_DOUBLE_WIDTH, blank);
+	TEST_ASSERT_EQUAL_UINT(1, ring.count);
+	/* Read back wider than it was: bar to column 8, blank beyond. */
+	TEST_ASSERT_TRUE(scrollback_read(&ring, 0, out, 10, &attr, blank));
+	TEST_ASSERT_EQUAL_UINT(ROW_DOUBLE_WIDTH, attr);
+	TEST_ASSERT_EQUAL_UINT16('A', out[0].glyph);
+	TEST_ASSERT_EQUAL_UINT16('B', out[1].glyph);
+	TEST_ASSERT_EQUAL_MEMORY(&bar, &out[2], sizeof(bar));
+	TEST_ASSERT_EQUAL_MEMORY(&bar, &out[7], sizeof(bar));
+	TEST_ASSERT_EQUAL_MEMORY(&blank, &out[8], sizeof(blank));
+	TEST_ASSERT_EQUAL_MEMORY(&blank, &out[9], sizeof(blank));
+	/* And narrower: clipped. */
+	out[1] = blank;
+	TEST_ASSERT_TRUE(scrollback_read(&ring, 0, out, 1, nullptr, blank));
+	TEST_ASSERT_EQUAL_UINT16('A', out[0].glyph);
+	TEST_ASSERT_EQUAL_MEMORY(&blank, &out[1], sizeof(blank));
+
+	/* A full line (nothing to trim) with a graphic cell in it. */
+	for (unsigned col = 0; col < 8; col++)
+		line[col] = grid_make_cell((uint16_t)('a' + col), 0xffff, 0, 0);
+	line[3].attr |= CELL_GRAPHIC;
+	scrollback_push(&ring, line, 8, ROW_NORMAL, blank);
+	TEST_ASSERT_TRUE(scrollback_read(&ring, 0, out, 8, &attr, blank));
+	TEST_ASSERT_EQUAL_UINT16('a', out[0].glyph);
+	TEST_ASSERT_EQUAL_MEMORY(&blank, &out[3], sizeof(blank));
+	TEST_ASSERT_EQUAL_UINT16('h', out[7].glyph);
+	/* The older line is one further back. */
+	TEST_ASSERT_TRUE(scrollback_read(&ring, 1, out, 8, &attr, blank));
+	TEST_ASSERT_EQUAL_UINT16('A', out[0].glyph);
+
+	/* Two more: the ring holds three, so "AB" has gone. */
+	line[0].glyph = '1';
+	scrollback_push(&ring, line, 8, ROW_NORMAL, blank);
+	line[0].glyph = '2';
+	scrollback_push(&ring, line, 8, ROW_NORMAL, blank);
+	TEST_ASSERT_EQUAL_UINT(3, ring.count);
+	TEST_ASSERT_EQUAL_UINT32(4, ring.pushed);
+	TEST_ASSERT_TRUE(scrollback_read(&ring, 0, out, 8, &attr, blank));
+	TEST_ASSERT_EQUAL_UINT16('2', out[0].glyph);
+	TEST_ASSERT_TRUE(scrollback_read(&ring, 2, out, 8, &attr, blank));
+	TEST_ASSERT_EQUAL_UINT16('a', out[0].glyph);
+	TEST_ASSERT_FALSE(scrollback_read(&ring, 3, out, 8, &attr, blank));
+
+	/* A line all of one cell is all fill. */
+	for (unsigned col = 0; col < 8; col++)
+		line[col] = blank;
+	scrollback_push(&ring, line, 8, ROW_NORMAL, blank);
+	TEST_ASSERT_TRUE(scrollback_read(&ring, 0, out, 8, &attr, blank));
+	TEST_ASSERT_EQUAL_MEMORY(&blank, &out[0], sizeof(blank));
+	TEST_ASSERT_EQUAL_MEMORY(&blank, &out[7], sizeof(blank));
+}
+
+/* Lines that leave by the top are kept, and can be looked at again. */
+static void
+test_scrollback_keeps_lines(void)
+{
+	unsigned rows = term.screen->rows;
+	struct grid view;
+
+	/* Without memory: nothing kept, nothing to view. */
+	feed_lines(rows + 3);
+	TEST_ASSERT_EQUAL_UINT(0, term_scrollback_lines(&term));
+
+	term_set_scrollback(&term, history, sizeof(history));
+	feed("\x1b[2J\x1b[H");
+	/*
+	 * rows + 9 lines, each with its newline: the cursor ends on the
+	 * blank row under the last, so 10 lines have left (0..9) and the
+	 * screen shows 10.. and that blank row.
+	 */
+	feed_lines(rows + 9);
+	TEST_ASSERT_EQUAL_UINT(10, term_scrollback_lines(&term));
+	TEST_ASSERT_EQUAL_UINT32(10, term_scrollback_pushed(&term));
+	TEST_ASSERT_EQUAL_INT(10, line_number(term.screen, 0));
+
+	TEST_ASSERT_TRUE(grid_init(&view, term.screen->cols, rows,
+	    *cell_at(rows - 1, 0)));
+	/* Four back: lines 6..9 from history, then the screen's top. */
+	TEST_ASSERT_EQUAL_UINT(4, term_scrollback_view(&term, &view, 4));
+	TEST_ASSERT_EQUAL_INT(6, line_number(&view, 0));
+	TEST_ASSERT_EQUAL_INT(9, line_number(&view, 3));
+	TEST_ASSERT_EQUAL_INT(10, line_number(&view, 4));
+	TEST_ASSERT_EQUAL_INT((int)(rows + 5), line_number(&view, rows - 1));
+	TEST_ASSERT_FALSE(view.cursor_visible);
+	/* Further than there is: clamped to the oldest line. */
+	TEST_ASSERT_EQUAL_UINT(10, term_scrollback_view(&term, &view, 500));
+	TEST_ASSERT_EQUAL_INT(0, line_number(&view, 0));
+	TEST_ASSERT_EQUAL_INT(10, line_number(&view, 10));
+	/* Nowhere: nothing to draw. */
+	TEST_ASSERT_EQUAL_UINT(0, term_scrollback_view(&term, &view, 0));
+
+	/* The wrong size of view is refused, not overrun. */
+	view.rows--;
+	TEST_ASSERT_EQUAL_UINT(0, term_scrollback_view(&term, &view, 4));
+	view.rows++;
+	grid_free(&view);
+}
+
+/* What is not history: the alternate screen, and a region lower down. */
+static void
+test_scrollback_only_from_the_top(void)
+{
+	unsigned rows = term.screen->rows;
+	struct grid view;
+
+	term_set_scrollback(&term, history, sizeof(history));
+	feed_lines(rows + 1);
+	TEST_ASSERT_EQUAL_UINT(2, term_scrollback_lines(&term));
+
+	/* The alternate screen scrolls into nothing, and has no history. */
+	feed("\x1b[?1049h");
+	feed_lines(rows + 5);
+	TEST_ASSERT_EQUAL_UINT(2, term_scrollback_lines(&term));
+	TEST_ASSERT_TRUE(grid_init(&view, term.screen->cols, rows,
+	    *cell_at(rows - 1, 0)));
+	TEST_ASSERT_EQUAL_UINT(0, term_scrollback_view(&term, &view, 1));
+	grid_free(&view);
+	feed("\x1b[?1049l");
+
+	/* A region from row 2 down: its lines are the application's. */
+	feed("\x1b[2;10r\x1b[10;1H\n\n\n");
+	TEST_ASSERT_EQUAL_UINT(2, term_scrollback_lines(&term));
+	/* A region from the top, shorter than the screen: kept (xterm). */
+	feed("\x1b[1;10r\x1b[10;1H\n\n\n");
+	TEST_ASSERT_EQUAL_UINT(5, term_scrollback_lines(&term));
+	/* Scrolling the other way keeps nothing. */
+	feed("\x1b[r\x1b[H\x1bM\x1bM");
+	TEST_ASSERT_EQUAL_UINT(5, term_scrollback_lines(&term));
+}
+
+/* What empties it: ED 3, and anything that makes stored cells stale. */
+static void
+test_scrollback_cleared(void)
+{
+	unsigned rows = term.screen->rows;
+
+	term_set_scrollback(&term, history, sizeof(history));
+	feed_lines(rows + 4);
+	TEST_ASSERT_EQUAL_UINT(5, term_scrollback_lines(&term));
+	feed("\x1b[3J");
+	TEST_ASSERT_EQUAL_UINT(0, term_scrollback_lines(&term));
+	/* Still working afterwards. */
+	feed("\x1b[2J\x1b[H");
+	feed_lines(rows + 1);
+	TEST_ASSERT_EQUAL_UINT(2, term_scrollback_lines(&term));
+
+	/* A new font: the glyph indices in history mean other letters. */
+	TEST_ASSERT_TRUE(term_set_font(&term,
+	    font_builtin_find("notjam-clean-16")));
+	TEST_ASSERT_EQUAL_UINT(0, term_scrollback_lines(&term));
+	feed_lines(term.screen->rows + 1);
+	TEST_ASSERT_EQUAL_UINT(2, term_scrollback_lines(&term));
+}
+
+/* 132 columns and back (DECCOLM) keeps the history, at either width. */
+static void
+test_scrollback_across_deccolm(void)
+{
+	struct grid view;
+
+	render_set_screen(&render, 1280, 720);
+	TEST_ASSERT_TRUE(term_set_font(&term,
+	    font_builtin_find("notjam-clean-16")));
+	term_set_scrollback(&term, history, sizeof(history));
+	unsigned rows = term.screen->rows;
+
+	feed("\x1b[?3h");			/* 132 columns */
+	TEST_ASSERT_EQUAL_UINT(132, term.screen->cols);
+	feed_lines(rows + 2);
+	TEST_ASSERT_EQUAL_UINT(3, term_scrollback_lines(&term));
+	feed("\x1b[?3l");			/* back to the full width */
+	TEST_ASSERT_EQUAL_UINT(3, term_scrollback_lines(&term));
+	feed_lines(rows);			/* one more leaves: "line 0" */
+	TEST_ASSERT_EQUAL_UINT(4, term_scrollback_lines(&term));
+
+	TEST_ASSERT_TRUE(grid_init(&view, term.screen->cols, rows,
+	    *cell_at(rows - 1, 0)));
+	TEST_ASSERT_EQUAL_UINT(4, term_scrollback_view(&term, &view, 4));
+	TEST_ASSERT_EQUAL_INT(0, line_number(&view, 0));
+	TEST_ASSERT_EQUAL_INT(2, line_number(&view, 2));
+	TEST_ASSERT_EQUAL_INT(0, line_number(&view, 3));
+	/* Past a 132-column line's end the wider view is blank. */
+	TEST_ASSERT_BITS_HIGH(CELL_ERASED,
+	    grid_row(&view, 0)[view.cols - 1].attr);
+	grid_free(&view);
+}
+
 int
 main(void)
 {
@@ -1587,5 +1840,10 @@ main(void)
 	RUN_TEST(test_auto_print);
 	RUN_TEST(test_printer_controller);
 	RUN_TEST(test_printer_status);
+	RUN_TEST(test_scrollback_ring);
+	RUN_TEST(test_scrollback_keeps_lines);
+	RUN_TEST(test_scrollback_only_from_the_top);
+	RUN_TEST(test_scrollback_cleared);
+	RUN_TEST(test_scrollback_across_deccolm);
 	return UNITY_END();
 }

@@ -44,6 +44,7 @@
 #include "grid.h"
 #include "keys.h"
 #include "render.h"
+#include "scrollback.h"
 #include "status.h"
 #include "vterm.h"
 
@@ -159,6 +160,8 @@ struct term {
 	struct grid	 primary;
 	struct grid	 alternate;
 	struct grid	*screen;	/* the grid being written and shown */
+	/* Lines gone off the top of `primary` (scrollback.h). */
+	struct scrollback scrollback;
 	struct term_pen	 pen;
 	struct term_options options;
 	uint8_t		 palette16[16][3];	/* for DEPTH_16 mapping */
@@ -274,6 +277,29 @@ void	term_set_graphics_budget(struct term *term, size_t budget,
 	    graphics_heap_fn heap_free);
 /* Called now and then during long image work (dithering a big image). */
 void	term_set_keepalive(struct term *term, void (*keepalive)(void));
+
+/*
+ * Keep the lines that scroll off the top of the primary screen in
+ * `bytes` at `memory` (scrollback.h; on hw2 that is PSRAM, so nothing
+ * here hands it to the renderer). Call after term_init, once; the
+ * memory is the caller's and is never freed here. nullptr: none.
+ */
+void	term_set_scrollback(struct term *term, void *memory, size_t bytes);
+/* Lines held, and lines ever pushed (wraps: for anchoring a view). */
+unsigned term_scrollback_lines(const struct term *term);
+uint32_t term_scrollback_pushed(const struct term *term);
+/*
+ * Draw into `view` the screen as it would look scrolled `back` lines
+ * into the history: history above, and below it whatever of the live
+ * screen is still in the window. `view` is an ordinary grid of the
+ * screen's size (the caller's, in SRAM: this is the copy-out that
+ * lets the renderer show cold memory). Its cursor is hidden. Returns
+ * the `back` used: clamped to the lines held; 0 with no history, on
+ * the alternate screen, or if `view` is the wrong size, and then
+ * nothing is drawn.
+ */
+unsigned term_scrollback_view(struct term *term, struct grid *view,
+	    unsigned back);
 
 /* Attach a printer (nullptr: none -- MC is ignored, DSR says so). */
 void	term_set_printer(struct term *term,

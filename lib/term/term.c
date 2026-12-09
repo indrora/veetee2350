@@ -231,6 +231,26 @@ cb_scrollrect(VTermRect rect, int downward, int rightward, void *user)
 
 	if (rightward != 0 || rect.start_col != 0 || rect.end_col != grid->cols)
 		return 0;
+	/*
+	 * Lines leaving by the top of the primary screen go to the
+	 * scrollback first: the rotation below reuses their storage for
+	 * the blank rows coming in. "By the top" is xterm's rule: a scroll
+	 * region that starts lower down (a status bar above it, vi's
+	 * insert-line) is an application moving its own text about, and
+	 * so is anything on the alternate screen.
+	 */
+	if (downward > 0 && rect.start_row == 0 && grid == &term->primary &&
+	    term->scrollback.capacity != 0) {
+		unsigned leaving = (unsigned)downward;
+		struct cell blank = erase_cell(term);
+
+		if (leaving > (unsigned)rect.end_row)
+			leaving = (unsigned)rect.end_row;
+		for (unsigned row = 0; row < leaving; row++)
+			scrollback_push(&term->scrollback,
+			    grid_row(grid, row), grid->cols,
+			    *grid_row_attr(grid, row), blank);
+	}
 	if (downward > 0)
 		grid_scroll_up(grid, rect.start_row, rect.end_row,
 		    (unsigned)downward, erase_cell(term));
@@ -453,6 +473,16 @@ cb_resize(int rows, int cols, VTermStateFields *fields, void *user)
 	return 0;
 }
 
+/* ED 3, "CSI 3 J": erase the saved lines (xterm; what `clear` sends). */
+static int
+cb_sb_clear(void *user)
+{
+	struct term *term = user;
+
+	scrollback_clear(&term->scrollback, term->scrollback.cols);
+	return 1;
+}
+
 static const VTermStateCallbacks state_callbacks = {
 	.putglyph = cb_putglyph,
 	.movecursor = cb_movecursor,
@@ -465,6 +495,7 @@ static const VTermStateCallbacks state_callbacks = {
 	.bell = cb_bell,
 	.resize = cb_resize,
 	.setlineinfo = cb_setlineinfo,
+	.sb_clear = cb_sb_clear,
 };
 
 /* --- OSC colour control (xterm) ------------------------------------- */
@@ -1824,6 +1855,25 @@ vterm_output(const char *bytes, size_t len, void *user)
 
 /* --- public API ------------------------------------------------------ */
 
+/*
+ * Empty the scrollback and size its slots for the font in use. Called
+ * whenever the screens are rebuilt (a new font, a new colour scheme, a
+ * new row limit): stored cells are glyph indices and finished colours,
+ * so history written under the old ones would come back as the wrong
+ * letters in the wrong colours. The slot width is the widest the screen
+ * can get with this font, not the configured width, so that DECCOLM's
+ * 132 columns (regrid_columns, which keeps the history) still fit.
+ */
+static void
+scrollback_resize(struct term *term)
+{
+	unsigned cols, rows;
+
+	render_grid_size(&term->font, term->render->width,
+	    term->render->height, &cols, &rows);
+	scrollback_clear(&term->scrollback, cols);
+}
+
 /* (Re)allocate both screens for the current font. */
 static bool
 build_screens(struct term *term, unsigned *cols, unsigned *rows)
@@ -1832,6 +1882,7 @@ build_screens(struct term *term, unsigned *cols, unsigned *rows)
 	term->space_glyph = font_glyph_for(&term->font, ' ');
 	struct cell blank = grid_make_cell(term->space_glyph, term->default_fg,
 	    term->default_bg, CELL_ERASED);
+	scrollback_resize(term);
 	return grid_init(&term->primary, *cols, *rows, blank) &&
 	    grid_init(&term->alternate, *cols, *rows, blank);
 }
@@ -2054,6 +2105,71 @@ term_reset(struct term *term)
 	vterm_state_reset(term->state, 1);
 	apply_modes(term);
 	sync_presentation(term);
+}
+
+void
+term_set_scrollback(struct term *term, void *memory, size_t bytes)
+{
+	scrollback_init(&term->scrollback, memory, bytes);
+	scrollback_resize(term);
+}
+
+unsigned
+term_scrollback_lines(const struct term *term)
+{
+	return term->scrollback.count;
+}
+
+uint32_t
+term_scrollback_pushed(const struct term *term)
+{
+	return term->scrollback.pushed;
+}
+
+/*
+ * The window is `rows` lines tall and `back` lines up from where the
+ * screen is. Its row r is line (r - back) of the screen: negative is
+ * history, and history counts back from the newest, so row r shows the
+ * line (back - 1 - r) before the newest; from row `back` down it is the
+ * live screen's rows 0, 1, 2...
+ *
+ * `view` is written row by row while the renderer may be showing it,
+ * the same half-drawn frame grid.h already allows the live screen.
+ */
+unsigned
+term_scrollback_view(struct term *term, struct grid *view, unsigned back)
+{
+	struct grid *screen = term->screen;
+	struct cell blank = grid_make_cell(term->space_glyph, term->default_fg,
+	    term->default_bg, CELL_ERASED);
+
+	if (screen != &term->primary || view->cols != screen->cols ||
+	    view->rows != screen->rows)
+		return 0;
+	if (back > term->scrollback.count)
+		back = term->scrollback.count;
+	if (back == 0)
+		return 0;
+
+	for (unsigned row = 0; row < view->rows; row++) {
+		struct cell *out = grid_row(view, row);
+		uint8_t *attr = grid_row_attr(view, row);
+
+		if (row < back) {
+			if (!scrollback_read(&term->scrollback,
+			    back - 1 - row, out, view->cols, attr, blank))
+				grid_clear_span(view, row, 0, view->cols,
+				    blank);
+		} else {
+			memcpy(out, grid_row(screen, row - back),
+			    view->cols * sizeof(struct cell));
+			*attr = *grid_row_attr(screen, row - back);
+		}
+	}
+	view->cursor_visible = false;
+	view->reverse_video = screen->reverse_video;
+	view->border2 = screen->border2;
+	return back;
 }
 
 void

@@ -1468,6 +1468,204 @@ setup_handle(const struct key_event *key)
 		setup_previews();
 }
 
+/* --- scrollback view -------------------------------------------------- */
+
+/*
+ * Scrollback, on boards with cold memory (hw2's PSRAM; the Waveshare
+ * board has none and Shift+PageUp just says so).
+ *
+ * Two memories, and the line between them is the rule in coldmem.h:
+ * the renderer never reads PSRAM. The HISTORY is there, 3 of its 8 MiB
+ * (about 2900 lines at 128 columns, 4800 at 80: scrollback.h), filled a
+ * line at a time by the terminal. The VIEW is an ordinary grid in SRAM
+ * the size of the screen, allocated when you first page back and freed
+ * when you return, which term_scrollback_view fills from the history
+ * and the renderer is pointed at exactly as it is at the alternate
+ * screen (render_set_grid: same size, so the layout stands).
+ *
+ * The terminal carries on underneath. Bytes from the host are still
+ * parsed into the live screen and lines still enter the history; the
+ * view stays on the same text by moving back as many lines as arrived
+ * (scroll_tick). Only a view that still has part of the live screen in
+ * it needs redrawing for that, and it is, four times a second: paging
+ * is for reading, and a full redraw is ~50 KB copied.
+ *
+ * Keys are xterm's: Shift+PageUp and Shift+PageDown a page (less one
+ * line, to keep your place), and once in the view Shift+Home for the
+ * oldest line and Shift+End for the newest. Any other key goes back to
+ * the live screen and then does what it always does. On the alternate
+ * screen (vi, less) there is no history to show and the keys go to the
+ * host instead.
+ */
+#define SCROLLBACK_BYTES	(3u * 1024u * 1024u)
+#define SCROLL_REFRESH_MS	250
+/*
+ * How long after the renderer is pointed away from the view its memory
+ * is freed. Core 1 picks the grid up once per scanline (render.h), so a
+ * line already under way may still be reading it: 64 us at the slowest
+ * mode. Freed under it, a recycled cell's glyph index could send the
+ * glyph fetch anywhere. 50 ms is that with three orders to spare.
+ */
+#define SCROLL_FREE_MS		50
+
+static struct grid scroll_grid;		/* the view; cells null: none */
+static bool	in_scroll;
+static unsigned	scroll_back;		/* lines back from the live screen */
+static uint32_t	scroll_pushed;		/* term_scrollback_pushed at draw */
+static uint32_t	scroll_drawn_ms;
+static uint32_t	scroll_closed_ms;
+
+static void
+scroll_close(void)
+{
+	if (!in_scroll)
+		return;
+	in_scroll = false;
+	scroll_closed_ms = now_ms();
+	/* Unless something else (SET-UP, the alternate screen) already
+	 * took the renderer away. */
+	if (render.grid == &scroll_grid)
+		render_set_grid(&render, term.screen);
+	term_status_message(&term, "Scrollback: end", scroll_closed_ms);
+}
+
+/* Fill the view `back` lines back; false if there was nothing to show. */
+static bool
+scroll_draw(unsigned back)
+{
+	scroll_pushed = term_scrollback_pushed(&term);
+	scroll_back = term_scrollback_view(&term, &scroll_grid, back);
+	scroll_drawn_ms = now_ms();
+	return scroll_back != 0;
+}
+
+/* Where a view at `back` belongs now that more lines have arrived. */
+static unsigned
+scroll_anchored(unsigned back)
+{
+	uint32_t arrived = term_scrollback_pushed(&term) - scroll_pushed;
+
+	return arrived > UINT32_MAX - back ? UINT32_MAX : back + arrived;
+}
+
+/* Show the screen `back` lines back, opening the view if need be. */
+static void
+scroll_to(unsigned back)
+{
+	char text[48];
+
+	if (back == 0) {
+		scroll_close();
+		return;
+	}
+	if (!in_scroll) {
+		struct grid *screen = term.screen;
+
+		if (term_scrollback_lines(&term) == 0) {
+			term_status_message(&term, coldmem_size() == 0 ?
+			    "No scrollback: no PSRAM" :
+			    "Scrollback: nothing yet", now_ms());
+			return;
+		}
+		/* A view left over from another size, not yet freed. */
+		if (scroll_grid.cells != nullptr &&
+		    (scroll_grid.cols != screen->cols ||
+		    scroll_grid.rows != screen->rows)) {
+			if (now_ms() - scroll_closed_ms < SCROLL_FREE_MS)
+				return;
+			grid_free(&scroll_grid);
+		}
+		if (scroll_grid.cells == nullptr &&
+		    !grid_init(&scroll_grid, screen->cols, screen->rows,
+		    grid_make_cell(0, 0, 0, CELL_ERASED))) {
+			term_status_message(&term,
+			    "Scrollback: no memory to show it", now_ms());
+			return;
+		}
+	}
+	if (!scroll_draw(back)) {
+		scroll_close();
+		return;
+	}
+	if (!in_scroll) {
+		render_set_grid(&render, &scroll_grid);
+		in_scroll = true;
+	}
+	snprintf(text, sizeof(text), "Scrollback: %u of %u lines", scroll_back,
+	    term_scrollback_lines(&term));
+	term_status_message(&term, text, now_ms());
+}
+
+/*
+ * A key at the terminal: true if it was a scrollback key and is spent.
+ * Anything else closes the view and is left for its usual handling.
+ */
+static bool
+scroll_key(const struct key_event *key)
+{
+	unsigned page = term.screen->rows > 1 ? term.screen->rows - 1u : 1u;
+	unsigned back = in_scroll ? scroll_anchored(scroll_back) : 0;
+	bool ours = key->mods == KEY_MOD_SHIFT && !splash_up &&
+	    (in_scroll || term.screen == &term.primary);
+
+	if (ours && key->code == KEY_PAGE_UP) {
+		scroll_to(back > UINT32_MAX - page ? UINT32_MAX : back + page);
+	} else if (ours && key->code == KEY_PAGE_DOWN) {
+		scroll_to(back > page ? back - page : 0);
+	} else if (ours && in_scroll && key->code == KEY_HOME) {
+		scroll_to(UINT32_MAX);
+	} else if (ours && in_scroll && key->code == KEY_END) {
+		scroll_to(0);
+	} else {
+		scroll_close();
+		return false;
+	}
+	return true;
+}
+
+/* From the main loop: keep an open view honest, free a closed one. */
+static void
+scroll_tick(void)
+{
+	uint32_t now = now_ms();
+
+	if (!in_scroll) {
+		if (scroll_grid.cells != nullptr &&
+		    now - scroll_closed_ms >= SCROLL_FREE_MS)
+			grid_free(&scroll_grid);
+		return;
+	}
+	/*
+	 * Displaced: SET-UP or a menu opened, the host switched to the
+	 * alternate screen or changed the font or width. Each of those
+	 * points the renderer at a grid of its own, so that is the test,
+	 * and the view (perhaps the wrong size now) is just let go.
+	 */
+	if (render.grid != &scroll_grid) {
+		in_scroll = false;
+		scroll_closed_ms = now;
+		return;
+	}
+	unsigned back = scroll_anchored(scroll_back);
+	if (back == scroll_back && scroll_back >= scroll_grid.rows)
+		return;		/* all history, and nothing has arrived */
+	/*
+	 * All history and still all held: the same text is `back` lines
+	 * away now, and nothing on screen changes.
+	 */
+	if (scroll_back >= scroll_grid.rows &&
+	    back <= term_scrollback_lines(&term)) {
+		scroll_back = back;
+		scroll_pushed = term_scrollback_pushed(&term);
+		return;
+	}
+	/* Part live screen, or the ring has dropped lines under it. */
+	if (now - scroll_drawn_ms < SCROLL_REFRESH_MS)
+		return;
+	if (!scroll_draw(back))
+		scroll_close();
+}
+
 /* --- keyboard path ---------------------------------------------------- */
 
 static void
@@ -1811,6 +2009,8 @@ handle_key(const struct key_event *key)
 			run_tool((enum tool)picked);
 	} else if (in_picker) {
 		picker_key_pressed(key);
+	} else if (scroll_key(key)) {
+		/* Paged the scrollback; any other key has just closed it. */
 	} else {
 		int tool = hotkey_tool(key);
 		if (tool >= 0) {
@@ -2356,6 +2556,15 @@ app_init(void)
 	term_set_graphics_budget(&term, GRAPHICS_BUDGET, board_free_heap);
 	term_set_keepalive(&term, board_watchdog_feed);
 	/*
+	 * The scrollback's history, from the cold store. After video_init
+	 * as well: the allocator's own bookkeeping lives in the PSRAM, and
+	 * that can't be touched between a sysclk change and its retime
+	 * (coldmem.h). No PSRAM, no history: term_set_scrollback takes the
+	 * nullptr and the terminal simply keeps nothing.
+	 */
+	term_set_scrollback(&term, coldmem_alloc(SCROLLBACK_BYTES),
+	    SCROLLBACK_BYTES);
+	/*
 	 * After video_init, whose DMA channels and PIO 0 it must not take.
 	 * Once it runs, its frame timer is the one interrupt the renderer
 	 * yields to (usbhost.h).
@@ -2537,6 +2746,7 @@ app_poll(void)
 	    (!usbhost_settling() ||
 	    (int32_t)(now_ms() - splash_until) >= SPLASH_GRACE_MS))
 		end_splash();
+	scroll_tick();
 	if (!boot_marked_ok && now_ms() > BOOT_HEALTHY_MS) {
 		board_boot_ok();
 		boot_marked_ok = true;
