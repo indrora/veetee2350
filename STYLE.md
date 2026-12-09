@@ -92,6 +92,8 @@ lib/render/     cell grid + font -> scanlines (pure, host-testable)
 lib/font/       font formats (PSF2) and the embedded default font
 lib/input/      keyboard byte stream -> key events (pure, host-testable)
 lib/setup/      settings record + SET-UP screen (pure, host-testable)
+                setup.c is the frame; page/<page>.c is one page each,
+                described by a `struct setup_page_def` (page/common.h)
 lib/PicoDVI/    vendored libdvi (BSD-3), see its PATCHES.md
 lib/libvterm/   vendored libvterm (MIT)
 test/           Unity tests, run on the host (native env)
