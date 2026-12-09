@@ -109,8 +109,10 @@ struct machine {
 	/*
 	 * The board's own PS/2 keyboard socket (ps2port_start_own), not
 	 * the USB port's fallback above. Open-collector lines the board
-	 * pulls up: read, never driven high. clk -1: the board has no
-	 * socket, and the other fields mean nothing. `pio` is the block
+	 * pulls up: read, pulled low to send, never driven high. clk
+	 * must be data + 1 (ps2port.c's sender reaches both with one
+	 * `set`). clk -1: the board has no socket, and the other fields
+	 * mean nothing. `pio` is the block
 	 * the receiver's one state machine goes in; if the pins are
 	 * outside its window the block must be otherwise empty, so that
 	 * the window can be moved (ps2port.c).

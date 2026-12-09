@@ -43,6 +43,7 @@
 #include "picker.h"
 #include "printer_sd.h"
 #include "ps2kbd.h"
+#include "ps2link.h"
 #include "ps2port.h"
 #include "replay_sd.h"
 #include "screenshot.h"
@@ -2191,29 +2192,58 @@ poll_usb_keyboard(void)
  * report is "everything that is down", so two keyboards sharing one
  * hidkbd would each release the other's keys. The cost is that each
  * keyboard has its own Caps/Num/Scroll Lock state -- as two keyboards
- * on a PC don't, but nobody types on both at once. Receive only: this
- * keyboard's lock lights stay dark.
+ * on a PC don't, but nobody types on both at once. No LED commands are
+ * sent yet: this keyboard's lock lights stay dark.
  *
- * No unplug detection: an unplugged PS/2 keyboard is just a quiet one.
- * One pulled out with a key held would repeat for ever, except that
- * hot-plugging PS/2 was never a thing and the next key press on any
- * report clears it. A keyboard plugged in announces itself with AA
- * (self-test passed), which ps2kbd ignores; the status line says so at
- * its first byte instead.
+ * Whether a keyboard is there at all is ps2link's to say (devlog 051):
+ * it has us send Echo when the port has been quiet for a second, and
+ * turns the answers, their absence, and a new keyboard's power-up byte
+ * into "attached" and "removed". Either way no key is down any more:
+ * one pulled out with a key held never sends the release, and would
+ * auto-repeat for ever.
  */
 static struct ps2port ps2_port;
 static struct ps2kbd ps2_decoder;
+static struct ps2link ps2_link;
 static struct hidkbd ps2_keyboard;
-static bool ps2_heard;		/* a good byte has arrived since boot */
 
 static void
 ps2_keyboard_init(void)
 {
 	ps2port_init(&ps2_port);
 	ps2kbd_init(&ps2_decoder);
+	ps2link_init(&ps2_link, now_ms());
 	hidkbd_init(&ps2_keyboard);
 	/* False on a board with no socket: then every poll finds nothing. */
 	(void)ps2port_start_own(&ps2_port);
+}
+
+/*
+ * A keyboard came or went. The decoder starts over (a prefix byte of
+ * the old keyboard's must not colour the new one's first key) and an
+ * empty report says "all up" to hidkbd, which keeps its lock states;
+ * releases make no events.
+ */
+static void
+ps2_keyboard_event(enum ps2link_event event)
+{
+	static const uint8_t all_up[PS2KBD_REPORT];
+	struct key_event unused[HIDKBD_KEYS];
+	const char *text;
+
+	if (event == PS2LINK_NOTHING)
+		return;
+	text = event == PS2LINK_ATTACHED ? "PS/2 keyboard attached" :
+	    "PS/2 keyboard removed";
+	ps2kbd_init(&ps2_decoder);
+	(void)hidkbd_report(&ps2_keyboard, all_up, sizeof(all_up), now_ms(),
+	    unused, HIDKBD_KEYS);
+	if (VEETEE_DEBUG_BUILD) {
+		char state[128];
+		usbio_printf("[ps2] %s (%s)\r\n", text,
+		    ps2port_describe(&ps2_port, state, sizeof(state)));
+	}
+	term_status_message(&term, text, now_ms());
 }
 
 static void
@@ -2222,14 +2252,14 @@ poll_ps2_keyboard(void)
 	struct key_event events[HIDKBD_KEYS];
 	struct key_event key;
 	uint8_t byte, report[PS2KBD_REPORT];
+	bool send_echo;
 
+	if (!ps2port_running(&ps2_port))
+		return;
 	while (ps2port_read(&ps2_port, &byte)) {
-		if (VEETEE_DEBUG_BUILD)
+		if (VEETEE_DEBUG_BUILD && byte != PS2LINK_ECHO)
 			usbio_printf("[ps2] %02x\r\n", byte);
-		if (!ps2_heard) {
-			ps2_heard = true;
-			term_status_message(&term, "PS/2 keyboard", now_ms());
-		}
+		ps2_keyboard_event(ps2link_byte(&ps2_link, byte, now_ms()));
 		if (!ps2kbd_byte(&ps2_decoder, byte, report))
 			continue;
 		unsigned count = hidkbd_report(&ps2_keyboard, report,
@@ -2239,6 +2269,14 @@ poll_ps2_keyboard(void)
 	}
 	if (hidkbd_poll(&ps2_keyboard, now_ms(), &key))
 		handle_key(&key);
+	/*
+	 * After the bytes, so an answer already in the FIFO is seen first.
+	 * A send that can't start (the keyboard began talking this very
+	 * moment) needs no handling: its bytes are the proof ps2link wanted.
+	 */
+	ps2_keyboard_event(ps2link_tick(&ps2_link, now_ms(), &send_echo));
+	if (send_echo)
+		(void)ps2port_send(&ps2_port, PS2LINK_ECHO);
 }
 
 /*
@@ -2453,9 +2491,9 @@ report_stats(void)
 	    video_line_budget());
 	usbio_printf("[usb] keyboard port %s\r\n", usbhost_refresh());
 	if (machine.ps2.clk >= 0) {
-		char text[96];
+		char text[128];
 		usbio_printf("[ps2] %s\r\n", ps2port_describe(&ps2_port,
-		    (unsigned)machine.ps2.data, text, sizeof(text)));
+		    text, sizeof(text)));
 	}
 	report_monitor();
 	/* Host output this second: fed in the blanking gap (frames that

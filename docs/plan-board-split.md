@@ -21,7 +21,7 @@ agree, the unconnected ones included.
 | DVI | PIO (libdvi), GPIO 32-39, even pin is + | HSTX, GPIO 12-19, even pin is - |
 | USB host (PIO-USB) | D+/D- GPIO 28/29, VBUS always on | D+/D- GPIO 32/33 (needs PIO GPIO base 16), VBUS switched by GPIO 27 |
 | Hardware UARTs | UART1 on GPIO 4-7, on the HAT header | UART0 on GPIO 28-31 as RS-232 (RJ45), UART1 on GPIO 20/21 at 3V3 |
-| PS/2 port | on the HAT, GPIO 16/17; **no firmware drives it yet** (`machine.ps2` is `-1`) | on the board, GPIO 34/35; works, receive only (devlog 050) |
+| PS/2 port | on the HAT, GPIO 16/17; **no firmware drives it yet** (`machine.ps2` is `-1`) | on the board, GPIO 34/35; works; sends Echo to notice unplug and replug, no LEDs yet (devlog 050, 051) |
 | SD (SPI1) | SCK 30, MOSI 31, MISO 40, CS 43 | SCK 46, MOSI 47, MISO 40, CS 43; card detect GPIO 1 |
 | PSRAM | none fitted | 8 MB APS6404L, CS on GPIO 0 |
 | Power | always on | push-button controller: GPIO 44 hold, GPIO 45 button |
