@@ -7,8 +7,10 @@
  * them have run on the board.
  *
  * What this board has that struct machine doesn't describe yet: DVI on
- * GPIO 32-39 (video.c), and a HAT's PS/2 port that no firmware drives
- * yet.
+ * GPIO 32-39 (video.c). The PS/2 port docs/hat.md designs for a HAT
+ * (GPIO 16/17) is "none" here until there is a HAT to prove it on:
+ * with nothing on the header those two pins float, and a floating
+ * clock is a stream of bad frames.
  *
  * Layering: hal. Only compiled into builds for this board.
  */
@@ -43,6 +45,11 @@ const struct machine machine = {
 		.pio_tx = 1,
 		.pio_rx = 2,
 		.vbus_en = -1,
+	},
+	.ps2 = {
+		/* No socket without a HAT (above); docs/hat.md has the plan. */
+		.clk = -1,
+		.data = -1,
 	},
 	.sd = {
 		/*

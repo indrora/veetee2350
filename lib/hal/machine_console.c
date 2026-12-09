@@ -13,7 +13,7 @@
  * may configure it but a power driver that means to. It is not in
  * struct machine yet precisely so that nothing can.
  *
- * Not driven yet: PS/2, PSRAM, the power button and HDMI hot-plug.
+ * Not driven yet: the power button and HDMI hot-plug.
  *
  * Layering: hal. Only compiled into builds for this board. This file
  * includes nothing from the pico-sdk, so the board header's SDK-style
@@ -71,6 +71,19 @@ const struct machine machine = {
 		 * the port has power from reset; usbhost.c drives it anyway.
 		 */
 		.vbus_en = RP2350_PI_CONSOLE_USBH_VBUS_EN_PIN,
+	},
+	.ps2 = {
+		/*
+		 * The mini-DIN: 4.7k pull-ups to 5 V on the board, straight
+		 * to the pins (5 V tolerant as inputs: they are not ADC
+		 * pins). GPIO 34/35 are outside a PIO block's default
+		 * window; PIO 0 has nothing else in it on this board (HSTX
+		 * makes the picture), so ps2port.c moves its window to GPIO
+		 * 16-47.
+		 */
+		.clk = RP2350_PI_CONSOLE_PS2_CLK_PIN,
+		.data = RP2350_PI_CONSOLE_PS2_DATA_PIN,
+		.pio = 0,
 	},
 	.sd = {
 		/* The slot's CLK, CMD, D0 and D3: all four reach SPI1. */

@@ -42,6 +42,8 @@
 #include "menu.h"
 #include "picker.h"
 #include "printer_sd.h"
+#include "ps2kbd.h"
+#include "ps2port.h"
 #include "replay_sd.h"
 #include "screenshot.h"
 #include "serial.h"
@@ -2180,6 +2182,65 @@ poll_usb_keyboard(void)
 		handle_key(&key);
 }
 
+/* --- the PS/2 socket (lib/hal/ps2port.h, lib/input/ps2kbd.h) --------- */
+
+/*
+ * The board's own PS/2 keyboard port, where there is one (machine.ps2;
+ * devlog 050). Bytes from the PIO receiver become boot reports
+ * (ps2kbd), and those become keys in a hidkbd of this port's own: a
+ * report is "everything that is down", so two keyboards sharing one
+ * hidkbd would each release the other's keys. The cost is that each
+ * keyboard has its own Caps/Num/Scroll Lock state -- as two keyboards
+ * on a PC don't, but nobody types on both at once. Receive only: this
+ * keyboard's lock lights stay dark.
+ *
+ * No unplug detection: an unplugged PS/2 keyboard is just a quiet one.
+ * One pulled out with a key held would repeat for ever, except that
+ * hot-plugging PS/2 was never a thing and the next key press on any
+ * report clears it. A keyboard plugged in announces itself with AA
+ * (self-test passed), which ps2kbd ignores; the status line says so at
+ * its first byte instead.
+ */
+static struct ps2port ps2_port;
+static struct ps2kbd ps2_decoder;
+static struct hidkbd ps2_keyboard;
+static bool ps2_heard;		/* a good byte has arrived since boot */
+
+static void
+ps2_keyboard_init(void)
+{
+	ps2port_init(&ps2_port);
+	ps2kbd_init(&ps2_decoder);
+	hidkbd_init(&ps2_keyboard);
+	/* False on a board with no socket: then every poll finds nothing. */
+	(void)ps2port_start_own(&ps2_port);
+}
+
+static void
+poll_ps2_keyboard(void)
+{
+	struct key_event events[HIDKBD_KEYS];
+	struct key_event key;
+	uint8_t byte, report[PS2KBD_REPORT];
+
+	while (ps2port_read(&ps2_port, &byte)) {
+		if (VEETEE_DEBUG_BUILD)
+			usbio_printf("[ps2] %02x\r\n", byte);
+		if (!ps2_heard) {
+			ps2_heard = true;
+			term_status_message(&term, "PS/2 keyboard", now_ms());
+		}
+		if (!ps2kbd_byte(&ps2_decoder, byte, report))
+			continue;
+		unsigned count = hidkbd_report(&ps2_keyboard, report,
+		    sizeof(report), now_ms(), events, HIDKBD_KEYS);
+		for (unsigned i = 0; i < count; i++)
+			handle_key(&events[i]);
+	}
+	if (hidkbd_poll(&ps2_keyboard, now_ms(), &key))
+		handle_key(&key);
+}
+
 /*
  * BOOTSEL held for BOOTSEL_RESET_MS: every setting back to factory
  * defaults, saved, and a restart into them. The way out of a setting
@@ -2391,6 +2452,9 @@ report_stats(void)
 	    (unsigned long)stats.starved, (unsigned long)stats.yields,
 	    video_line_budget());
 	usbio_printf("[usb] keyboard port %s\r\n", usbhost_refresh());
+	if (ps2port_running(&ps2_port))
+		usbio_printf("[ps2] port on, %lu bad frames\r\n",
+		    (unsigned long)ps2_port.errors);
 	report_monitor();
 	/* Host output this second: fed in the blanking gap (frames that
 	 * had some), fed mid-frame because of a backlog (devlog 031). */
@@ -2587,6 +2651,8 @@ app_init(void)
 		video_set_priority(PICO_HIGHEST_IRQ_PRIORITY + 0x40);
 	/* The LEDs each keyboard gets as it attaches (Num Lock starts on). */
 	usbhost_set_leds(hidkbd_leds(&usb_keyboard));
+	/* After video_init as well: on the Waveshare board PIO 0 is DVI's. */
+	ps2_keyboard_init();
 	/*
 	 * Behind the splash too: find the card now (~0.1 s with one, less
 	 * without), not at the first SET-UP, screenshot or capture.
@@ -2610,6 +2676,13 @@ app_init(void)
 	    strcmp(board_reset_reason(), "brown-out") == 0 ?
 	    "  (the supply dipped: a USB device plugged in?)" : "");
 	term_feed(&term, (const uint8_t *)detail, (size_t)len);
+	/* Only where there is a socket; "off" is PIO 0 having had no room. */
+	if (machine.ps2.clk >= 0) {
+		len = snprintf(detail, sizeof(detail),
+		    "PS/2 keyboard port: %s\r\n",
+		    ps2port_running(&ps2_port) ? "on" : "off: no PIO free");
+		term_feed(&term, (const uint8_t *)detail, (size_t)len);
+	}
 	describe_monitor(detail, sizeof(detail));
 	term_feed(&term, (const uint8_t *)detail, strlen(detail));
 	term_feed(&term, (const uint8_t *)"\r\n", 2);
@@ -2794,6 +2867,7 @@ app_poll(void)
 #endif
 	board_stage(STAGE_USB_KEYBOARD);
 	poll_usb_keyboard();
+	poll_ps2_keyboard();
 	board_stage(STAGE_BOOTSEL);
 	poll_bootsel();
 	board_stage(STAGE_BELL);

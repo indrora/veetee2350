@@ -130,6 +130,8 @@ usbhost_refresh(void)
 enum port_mode { PORT_USB, PORT_PS2, PORT_HELD };
 static enum port_mode port_mode;
 static struct ps2kbd ps2;
+/* The receiver on D+/D-; as ps2port_init leaves one: stopped. */
+static struct ps2port ps2_port = { .pio_block = -1, .sm = -1 };
 static bool ps2_heard;		/* a good byte since entering PS2 */
 
 static usbhost_report_fn report_fn;
@@ -173,7 +175,7 @@ describe(void)
 	if (running && port_mode == PORT_PS2) {
 		snprintf(state, sizeof(state), "on, PS/2 keyboard (a combo "
 		    "keyboard in PS/2 mode), %lu bad frames",
-		    (unsigned long)ps2port_errors());
+		    (unsigned long)ps2_port.errors);
 		return;
 	}
 	if (running && port_mode == PORT_HELD) {
@@ -379,7 +381,13 @@ enter_ps2(void)
 	set_mode(PORT_PS2);
 	ps2kbd_init(&ps2);
 	ps2_heard = false;
-	if (!ps2port_start(USBHOST_PIN_DP, USBHOST_PIN_DM)) {
+	/*
+	 * The two blocks PIO-USB has, paused: the only ones whose pin
+	 * window is sure to cover its pins, which are ours now.
+	 */
+	const uint8_t blocks[] = { machine.usbh.pio_tx, machine.usbh.pio_rx };
+	if (!ps2port_start(&ps2_port, USBHOST_PIN_DP, USBHOST_PIN_DM, blocks,
+	    sizeof(blocks))) {
 		gpio_set_inover(USBHOST_PIN_DP, GPIO_OVERRIDE_INVERT);
 		gpio_set_inover(USBHOST_PIN_DM, GPIO_OVERRIDE_INVERT);
 		set_mode(PORT_HELD);
@@ -394,7 +402,7 @@ leave_ps2(void)
 {
 	static const uint8_t nothing_down[PS2KBD_REPORT];
 
-	ps2port_stop();
+	ps2port_stop(&ps2_port);
 	/* Whatever was held when it went is let go. */
 	if (report_fn != nullptr)
 		report_fn(nothing_down, sizeof(nothing_down), callback_ctx);
@@ -529,7 +537,7 @@ poll_ps2(void)
 	static uint32_t last_byte_ms;
 	uint8_t byte, report[PS2KBD_REPORT];
 
-	while (ps2port_read(&byte)) {
+	while (ps2port_read(&ps2_port, &byte)) {
 		last_byte_ms = ms_now();
 		if (!ps2_heard) {
 			ps2_heard = true;
@@ -551,7 +559,7 @@ poll_ps2(void)
 	if (gone)
 		leave_ps2();
 	else if (checked)
-		ps2port_restart();
+		ps2port_restart(&ps2_port);
 }
 
 static void
