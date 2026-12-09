@@ -2192,15 +2192,15 @@ poll_usb_keyboard(void)
  * report is "everything that is down", so two keyboards sharing one
  * hidkbd would each release the other's keys. The cost is that each
  * keyboard has its own Caps/Num/Scroll Lock state -- as two keyboards
- * on a PC don't, but nobody types on both at once. No LED commands are
- * sent yet: this keyboard's lock lights stay dark.
+ * on a PC don't, but nobody types on both at once.
  *
  * Whether a keyboard is there at all is ps2link's to say (devlog 051):
  * it has us send Echo when the port has been quiet for a second, and
  * turns the answers, their absence, and a new keyboard's power-up byte
  * into "attached" and "removed". Either way no key is down any more:
  * one pulled out with a key held never sends the release, and would
- * auto-repeat for ever.
+ * auto-repeat for ever. It also sends this hidkbd's lock lights to the
+ * keyboard whenever they differ from what it shows (devlog 052).
  */
 static struct ps2port ps2_port;
 static struct ps2kbd ps2_decoder;
@@ -2252,11 +2252,12 @@ poll_ps2_keyboard(void)
 	struct key_event events[HIDKBD_KEYS];
 	struct key_event key;
 	uint8_t byte, report[PS2KBD_REPORT];
-	bool send_echo;
+	bool send;
 
 	if (!ps2port_running(&ps2_port))
 		return;
 	while (ps2port_read(&ps2_port, &byte)) {
+		/* Not the Echo answers: one a second, for ever. */
 		if (VEETEE_DEBUG_BUILD && byte != PS2LINK_ECHO)
 			usbio_printf("[ps2] %02x\r\n", byte);
 		ps2_keyboard_event(ps2link_byte(&ps2_link, byte, now_ms()));
@@ -2270,13 +2271,20 @@ poll_ps2_keyboard(void)
 	if (hidkbd_poll(&ps2_keyboard, now_ms(), &key))
 		handle_key(&key);
 	/*
-	 * After the bytes, so an answer already in the FIFO is seen first.
-	 * A send that can't start (the keyboard began talking this very
-	 * moment) needs no handling: its bytes are the proof ps2link wanted.
+	 * After the bytes, so an answer already in the FIFO is seen first,
+	 * and so that a lock key in them has changed the lights wanted.
 	 */
-	ps2_keyboard_event(ps2link_tick(&ps2_link, now_ms(), &send_echo));
-	if (send_echo)
-		(void)ps2port_send(&ps2_port, PS2LINK_ECHO);
+	ps2link_set_leds(&ps2_link, hidkbd_leds(&ps2_keyboard));
+	ps2_keyboard_event(ps2link_tick(&ps2_link, now_ms(), &send, &byte));
+	if (!send)
+		return;
+	if (!ps2port_send(&ps2_port, byte)) {
+		/* The keyboard is talking: ask again next time round. */
+		ps2link_unsent(&ps2_link);
+		return;
+	}
+	if (VEETEE_DEBUG_BUILD && byte != PS2LINK_ECHO)
+		usbio_printf("[ps2] -> %02x\r\n", byte);
 }
 
 /*

@@ -1,5 +1,5 @@
 /*
- * ps2link.h — is there a keyboard in the PS/2 socket?
+ * ps2link.h — is there a keyboard in the PS/2 socket, and its lights.
  *
  * The socket's lines are pulled up on the board, so an empty socket and
  * a keyboard nobody is typing on look the same from a receiver. The
@@ -26,6 +26,23 @@
  *   - With nothing there, the asking goes on: that is how a keyboard
  *     whose AA was missed (plugged in before the port was up: every
  *     cold boot) is found.
+ *
+ * The lock lights go through here too (devlog 052), because they are
+ * the other thing the host says and only one exchange can be on the
+ * wire at a time. Setting them is two bytes, each acknowledged: ED, FA,
+ * the LED bits, FA. The keyboard stops scanning between the two, so the
+ * second follows the first FA at the very next tick. The rules:
+ *   - Lights are sent whenever what the keyboard shows differs from
+ *     what is wanted (ps2link_set_leds) and it is present; they don't
+ *     wait for silence, being the answer to a Caps Lock just pressed.
+ *   - A keyboard that said AA has its lights off: known. One found any
+ *     other way (a cold boot, or our reset with its lights still on)
+ *     is unknown and gets them sent.
+ *   - FE ("resend") or no answer starts the exchange over, at most
+ *     PS2LINK_LED_TRIES times; then it is left alone until the lights
+ *     wanted change or a keyboard attaches. An adapter that eats
+ *     commands costs three tries, not one a second for ever.
+ *   - An unanswered light command is a miss like an unanswered Echo.
  */
 #ifndef PS2LINK_H
 #define PS2LINK_H
@@ -35,6 +52,16 @@
 
 #define PS2LINK_ECHO		0xee	/* the command, and its answer */
 #define PS2LINK_SELF_TEST_OK	0xaa	/* BAT completion code */
+#define PS2LINK_SET_LEDS	0xed	/* command; then one byte of bits */
+#define PS2LINK_ACK		0xfa
+#define PS2LINK_RESEND		0xfe
+
+/* The byte after PS2LINK_SET_LEDS. Not HID's order (hidkbd.h). */
+#define PS2LINK_LED_SCROLL	0x01
+#define PS2LINK_LED_NUM		0x02
+#define PS2LINK_LED_CAPS	0x04
+#define PS2LINK_LEDS_UNKNOWN	0xff	/* not a value the bits can make */
+#define PS2LINK_LED_TRIES	3
 
 #define PS2LINK_ECHO_MS		1000	/* silence before asking */
 #define PS2LINK_RETRY_MS	200	/* ... after a miss */
@@ -53,13 +80,26 @@ enum ps2link_event {
 	PS2LINK_REMOVED,	/* it stopped answering: no key is down */
 };
 
+/* What is on the wire, waiting for the keyboard's answer. */
+enum ps2link_exchange {
+	PS2LINK_IDLE,
+	PS2LINK_ECHO_OUT,	/* EE sent: EE due */
+	PS2LINK_LED_COMMAND_OUT,	/* ED sent: FA due */
+	PS2LINK_LED_BITS_DUE,	/* FA came: the bits go at the next tick */
+	PS2LINK_LED_BITS_OUT,	/* bits sent: FA due */
+};
+
 struct ps2link {
 	bool		 present;	/* believed plugged in */
 	bool		 answers;	/* has answered an Echo since attaching */
-	bool		 awaiting;	/* an Echo is out, asked_at is valid */
-	uint8_t		 misses;	/* Echoes unanswered in a row */
+	uint8_t		 exchange;	/* enum ps2link_exchange */
+	uint8_t		 misses;	/* commands unanswered in a row */
+	uint8_t		 leds_wanted;	/* PS2LINK_LED_* */
+	uint8_t		 leds_shown;	/* what it has, or LEDS_UNKNOWN */
+	uint8_t		 leds_out;	/* the bits of the exchange under way */
+	uint8_t		 led_tries;	/* exchanges begun for leds_wanted */
 	uint32_t	 quiet_since;	/* last byte or last miss, ms */
-	uint32_t	 asked_at;	/* ms */
+	uint32_t	 asked_at;	/* ms; valid while something is out */
 };
 
 /* Nothing known: not present, and the first Echo goes ECHO_MS from now. */
@@ -70,13 +110,21 @@ enum ps2link_event ps2link_byte(struct ps2link *link, uint8_t byte,
 	    uint32_t now_ms);
 
 /*
+ * The lock lights wanted, as HID has them (HIDKBD_LED_*, what
+ * hidkbd_leds returns). Cheap to call every loop: nothing happens
+ * unless they changed.
+ */
+void	ps2link_set_leds(struct ps2link *link, uint8_t hid_leds);
+
+/*
  * Main loop, after the port's bytes have been read (so that an answer
- * waiting to be read is never taken for a miss). Sets *send_echo when
- * the caller should send PS2LINK_ECHO now; whether that send worked is
- * not reported back, because a failed one is just an Echo with no
- * answer.
+ * waiting to be read is never taken for a miss). Sets *send when the
+ * caller should send *byte to the keyboard now. If that send could not
+ * even start (the keyboard was talking), say so with ps2link_unsent
+ * and the next tick tries again.
  */
 enum ps2link_event ps2link_tick(struct ps2link *link, uint32_t now_ms,
-	    bool *send_echo);
+	    bool *send, uint8_t *byte);
+void	ps2link_unsent(struct ps2link *link);
 
 #endif /* PS2LINK_H */

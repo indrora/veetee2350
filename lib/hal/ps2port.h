@@ -19,8 +19,9 @@
  * The board's own socket can also send a byte to the keyboard
  * (ps2port_send; devlog 051), which is how the app asks whether one is
  * there (lib/input/ps2link.h). The USB pins' fallback stays receive
- * only. No LED or typematic commands are sent yet, so a PS/2 keyboard's
- * lock lights stay dark (hidkbd keeps the lock states).
+ * only, so a combo keyboard there keeps its lock lights dark (hidkbd
+ * keeps the lock states); the socket's keyboard gets its lights the
+ * same way (devlog 052).
  *
  * Electrically: the keyboard's lines are open-collector, pulled up to
  * 5 V. RP2350 GPIOs are 5 V tolerant except the ADC pins, which on the
