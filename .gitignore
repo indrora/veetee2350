@@ -7,3 +7,4 @@ captures/
 # Generated SD card contents (tools/sd_card.py)
 /sd/
 __pycache__
+*.kicad_*.lck

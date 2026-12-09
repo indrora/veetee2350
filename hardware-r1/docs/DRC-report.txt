@@ -1,0 +1,90 @@
+** Drc report for rp2350-pi-console.kicad_pcb **
+** Created on 2026-11-26T03:50:35 **
+** Report includes: Errors, Warnings, Exclusions **
+
+** Found 18 DRC violations **
+[silk_over_copper]: Silkscreen clipped by solder mask
+    Local override; warning
+    @(161.5400 mm, 142.3200 mm): Polygon of U10 on F.Silkscreen
+    @(160.9500 mm, 142.2700 mm): Pad 1 [Net-(U10-C1+)] of C42 on F.Cu
+[silk_over_copper]: Silkscreen clipped by solder mask
+    Local override; warning
+    @(139.4000 mm, 146.5000 mm): Circle of J3 on F.Silkscreen
+    @(139.2500 mm, 147.5800 mm): PTH pad 22 [GND] of J3
+[silk_over_copper]: Silkscreen clipped by solder mask
+    Local override; warning
+    @(105.4000 mm, 135.3700 mm): Segment of J4 on F.Silkscreen
+    @(104.2900 mm, 135.7600 mm): Pad 12 [GND] of J4 on F.Cu
+[silk_over_copper]: Silkscreen clipped by solder mask
+    Local override; warning
+    @(128.5000 mm, 123.0000 mm): Circle of L1 on F.Silkscreen
+    @(129.3000 mm, 123.0000 mm): Pad 1 [/MCU/VREG_LX] of L1 on F.Cu
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(100.0000 mm, 153.0000 mm): Segment on Edge.Cuts
+    @(99.9900 mm, 120.6300 mm): Segment of J4 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(100.0000 mm, 153.0000 mm): Segment on Edge.Cuts
+    @(99.9900 mm, 135.3700 mm): Segment of J4 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(100.0000 mm, 153.0000 mm): Segment on Edge.Cuts
+    @(100.7000 mm, 129.0000 mm): Segment of J4 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(100.0000 mm, 153.0000 mm): Segment on Edge.Cuts
+    @(103.0500 mm, 120.6300 mm): Segment of J4 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(185.0000 mm, 103.0000 mm): Segment on Edge.Cuts
+    @(179.7300 mm, 137.4500 mm): Segment of J5 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(182.0000 mm, 153.0000 mm): Arc on Edge.Cuts
+    @(187.0400 mm, 154.0500 mm): Segment of J5 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(182.0000 mm, 156.0000 mm): Segment on Edge.Cuts
+    @(106.7300 mm, 156.6000 mm): Segment of J1 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(182.0000 mm, 156.0000 mm): Segment on Edge.Cuts
+    @(115.6700 mm, 156.6000 mm): Segment of J1 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(185.0000 mm, 103.0000 mm): Segment on Edge.Cuts
+    @(179.0400 mm, 120.2600 mm): Segment of J2 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(185.0000 mm, 103.0000 mm): Segment on Edge.Cuts
+    @(187.5800 mm, 134.7300 mm): Segment of J2 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(182.0000 mm, 156.0000 mm): Segment on Edge.Cuts
+    @(124.2000 mm, 155.2000 mm): Segment of J3 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(182.0000 mm, 156.0000 mm): Segment on Edge.Cuts
+    @(139.8000 mm, 157.7000 mm): Segment of J3 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(182.0000 mm, 103.0000 mm): Arc on Edge.Cuts
+    @(183.7300 mm, 102.6000 mm): Segment of J9 on F.Silkscreen
+[silk_edge_clearance]: Silkscreen clipped by board edge
+    Rule: board setup constraints silk; warning
+    @(185.0000 mm, 103.0000 mm): Segment on Edge.Cuts
+    @(187.0000 mm, 116.6000 mm): Segment of J9 on F.Silkscreen
+
+** Found 0 unconnected pads **
+
+** Found 0 Footprint errors **
+
+** Ignored checks **
+    - Footprint has no courtyard defined
+    - Track endpoint not centered on via
+    - Tuning profile track geometries
+    - Footprint doesn't match symbol's footprint filters
+    - Footprint component type doesn't match footprint pads
+
+** End of Report **

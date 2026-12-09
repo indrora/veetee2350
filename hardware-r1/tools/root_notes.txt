@@ -1,0 +1,17 @@
+GPIO MAP (RP2350B)
+GPIO0  PSRAM chip select (XIP_CS1)                 GPIO28 UART0 TX  -> RS-232 TXD (RJ45 pin 3)
+GPIO1  SD card detect (low = card present)         GPIO29 UART0 RX  <- RS-232 RXD (RJ45 pin 6)
+GPIO8  HDMI DDC SDA (I2C0, EDID)                   GPIO30 UART0 CTS <- RS-232 CTS (RJ45 pin 8)
+GPIO9  HDMI DDC SCL (I2C0, EDID)                   GPIO31 UART0 RTS -> RS-232 RTS (RJ45 pin 1)
+GPIO10 HDMI hot-plug detect (high = display)       GPIO32/33 PIO-USB host D+/D-
+GPIO12/13 HSTX CK-/CK+                             GPIO34/35 PS/2 keyboard DATA / CLK (open drain)
+GPIO14/15 HSTX D0-/D0+                             GPIO36-39 expansion header J8 (not fitted)
+GPIO16/17 HSTX D1-/D1+                             GPIO40-43 SD D0-D3
+GPIO18/19 HSTX D2-/D2+                             GPIO44 PWR_HOLD  (drive low to power the board off)
+GPIO20 UART1 TX  -> 3-pin UART header pin 3        GPIO45 PWR_INT_N (low while PWR is pressed)
+GPIO21 UART1 RX  <- 3-pin UART header pin 1        GPIO46/47 SD CLK / CMD
+GPIO25 ACT LED (high = on)                         GPIO2-7, 11, 22-24, 26: unused
+GPIO27 USB host VBUS enable (pulled up = on)
+
+Buttons: PWR (on / soft-off request / hold about 5 s to force off), RESET (RUN), BOOTSEL.
+USB-C carries power and the RP2350 native USB (device / BOOTSEL); USB-A is the host port.
