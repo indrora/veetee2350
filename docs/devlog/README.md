@@ -52,6 +52,7 @@ was learned.
 46. [A trial that fails says so, and the crash guard that never fired](046-failed-trial.md)
 47. [A spike: 1024x768, interlaced](047-interlace-spike.md)
 48. [1080i, for grins](048-1080i-for-grins.md)
+49. [Scrollback, in the PSRAM](049-scrollback-in-psram.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`

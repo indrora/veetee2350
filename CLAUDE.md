@@ -29,6 +29,11 @@
 - hw2's PSRAM (8 MiB, CS on GPIO 0) is `lib/hal/coldmem.h`: cold data
   only, never anything the scanline path or an interrupt reads; retime
   it after any sysclk change (devlog 041). The Waveshare board has none.
+- Scrollback (devlog 049): history is a ring in 3 MiB of that PSRAM
+  (`lib/term/scrollback`, filled in `cb_scrollrect`); the view is an SRAM
+  grid the app swaps in (`scroll_*` in `src/app.c`, Shift+PageUp/Down).
+  Stored cells are glyph indices and finished colours: anything that
+  rebuilds the screens must empty it (`scrollback_resize`).
 - Hardware: Waveshare RP2350-PiZero (RP2350B). DVI TMDS on GPIO 32–39
   (PIO GPIO base must be 16), see `lib/hal/video.c`. HAT pinout (UART,
   PS/2) and the header map: `docs/hat.md` -- firmware for those follows

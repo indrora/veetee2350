@@ -1476,7 +1476,7 @@ setup_handle(const struct key_event *key)
  *
  * Two memories, and the line between them is the rule in coldmem.h:
  * the renderer never reads PSRAM. The HISTORY is there, 3 of its 8 MiB
- * (about 2900 lines at 128 columns, 4800 at 80: scrollback.h), filled a
+ * (about 3000 lines at 128 columns, 4800 at 80: scrollback.h), filled a
  * line at a time by the terminal. The VIEW is an ordinary grid in SRAM
  * the size of the screen, allocated when you first page back and freed
  * when you return, which term_scrollback_view fills from the history
@@ -1533,9 +1533,22 @@ scroll_close(void)
 static bool
 scroll_draw(unsigned back)
 {
+	uint32_t started = time_us_32();
+
 	scroll_pushed = term_scrollback_pushed(&term);
 	scroll_back = term_scrollback_view(&term, &scroll_grid, back);
 	scroll_drawn_ms = now_ms();
+	/*
+	 * The one number there is for how slow the cold store is in
+	 * practice: a screenful read out of it, and what heap is left
+	 * with the view allocated. (Kept, gated: STYLE.md on measuring.)
+	 */
+	if (VEETEE_DEBUG_BUILD)
+		usbio_printf("[scroll] %u back of %u, drawn in %lu us, "
+		    "heap %lu free\r\n", scroll_back,
+		    term_scrollback_lines(&term),
+		    (unsigned long)(time_us_32() - started),
+		    (unsigned long)board_free_heap());
 	return scroll_back != 0;
 }
 
@@ -1988,7 +2001,7 @@ handle_key(const struct key_event *key)
 		char name[24];
 		keys_name(key->code, key->byte, key->mods, name, sizeof(name));
 		usbio_printf("[key] %s -> %s\r\n", name, in_trial ?
-		    "mode trial" : in_config_error ? "config error" : in_setup ? "set-up" : in_menu ? "menu" :
+		    "mode trial" : in_config_error ? "config error" : in_setup ? "set-up" : in_menu ? "menu" : in_scroll ? "scrollback" :
 		    in_picker ? "picker" : hotkey_tool(key) >= 0 ? "hotkey" :
 		    replay_sd_active() ? "replay" : "host");
 	}
