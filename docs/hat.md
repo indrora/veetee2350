@@ -1,9 +1,10 @@
 # HAT interface: serial line and PS/2 keyboard
 
 What a VeeTee HAT plugs into, and which header pins carry what. This is
-the contract between the board and the firmware. **The firmware for both
-is not written yet**: today the line is USB CDC and keyboards are USB.
-When it is, it follows this file. If a pin has to move, change this
+the contract between the board and the firmware. The serial line is driven (`lib/hal/serial.c`). **The PS/2 port is not, on
+this board**: `machine.ps2` is `-1` in `machine_pizero.c` until a HAT
+exists, though the driver itself runs on hw2's socket (devlog 050).
+Firmware for it follows this file. If a pin has to move, change this
 file first.
 
 ## The header

@@ -81,4 +81,13 @@ bool	ps2port_read(struct ps2port *port, uint8_t *byte);
  */
 void	ps2port_restart(struct ps2port *port);
 
+/*
+ * What the port is and sees, for a debug line: its block and state
+ * machine, the block's pin window, the state machine's place in the
+ * program (0-2), words waiting, the two lines' levels right now (idle
+ * is both high) and the bad-frame count. Returns `text`.
+ */
+const char *ps2port_describe(const struct ps2port *port, unsigned data_pin,
+	    char *text, unsigned size);
+
 #endif /* HAL_PS2PORT_H */

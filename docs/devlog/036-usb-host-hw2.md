@@ -35,6 +35,7 @@ on purpose (patch 3).
 
 `ps2port.c` had the same disease in one line: `wait gpio N` counts from
 the bottom of the block's window, so it now encodes `clock_pin - base`.
+(Devlog 050: that did not work on the PS/2 socket; it is `wait pin` now.)
 That path (a combo keyboard talking PS/2 on the USB pins) has not been
 tried on this board.
 

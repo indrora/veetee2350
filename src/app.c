@@ -2452,9 +2452,11 @@ report_stats(void)
 	    (unsigned long)stats.starved, (unsigned long)stats.yields,
 	    video_line_budget());
 	usbio_printf("[usb] keyboard port %s\r\n", usbhost_refresh());
-	if (ps2port_running(&ps2_port))
-		usbio_printf("[ps2] port on, %lu bad frames\r\n",
-		    (unsigned long)ps2_port.errors);
+	if (machine.ps2.clk >= 0) {
+		char text[96];
+		usbio_printf("[ps2] %s\r\n", ps2port_describe(&ps2_port,
+		    (unsigned)machine.ps2.data, text, sizeof(text)));
+	}
 	report_monitor();
 	/* Host output this second: fed in the blanking gap (frames that
 	 * had some), fed mid-frame because of a backlog (devlog 031). */

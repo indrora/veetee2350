@@ -10,8 +10,8 @@
  * half. A state machine doesn't care. The program is three instructions,
  * built with the SDK's pio_encode_* (no pioasm step in this build):
  *
- *	0: wait 1 gpio CLOCK	; clock idle or mid-bit: wait for high
- *	1: wait 0 gpio CLOCK	; falling edge
+ *	0: wait 1 pin CLOCK	; clock idle or mid-bit: wait for high
+ *	1: wait 0 pin CLOCK	; falling edge (CLOCK counted from DATA)
  *	2: in   pins, 1		; sample data (in_base = DATA)
  *	   (wrap 0..2)
  *
@@ -26,9 +26,12 @@
  *
  * All state is in the caller's struct ps2port (ps2port.h): the board's
  * own socket and the USB port's fallback each have one. The program is
- * per port too, because its two waits name the clock pin.
+ * per port too, because its two waits name the clock pin, as
+ * a distance from the data pin.
  */
 #include "ps2port.h"
+
+#include <stdio.h>
 
 #include "hardware/clocks.h"
 #include "hardware/gpio.h"
@@ -128,17 +131,19 @@ ps2port_start(struct ps2port *port, unsigned clock_pin, unsigned data_pin,
 		if (!window_covers(candidate, clock_pin, data_pin))
 			continue;
 		/*
-		 * "wait gpio" counts from the bottom of the block's pin
-		 * window, not from GPIO 0 (devlog 036): so the program is
-		 * encoded per candidate, after its window is known. The
-		 * pin setters further down take a GPIO number and do this
-		 * themselves.
+		 * The clock is named relative to the data pin ("wait pin":
+		 * an index into the state machine's input mapping, whose
+		 * base is the data pin, wrapping within the block's 32-pin
+		 * window), not as "wait gpio N". Both pins then go through
+		 * the one mapping the SDK sets up from GPIO numbers, window
+		 * and all. "wait gpio" with the window at GPIO 16-47 did not
+		 * find GPIO 35 on hw2: it ran free (devlog 050).
 		 */
-		unsigned clock_index = clock_pin - pio_get_gpio_base(candidate);
+		unsigned clock_index = (clock_pin - data_pin) & (PIO_WINDOW - 1);
 		port->program[0] =
-		    (uint16_t)pio_encode_wait_gpio(true, clock_index);
+		    (uint16_t)pio_encode_wait_pin(true, clock_index);
 		port->program[1] =
-		    (uint16_t)pio_encode_wait_gpio(false, clock_index);
+		    (uint16_t)pio_encode_wait_pin(false, clock_index);
 		port->program[2] = (uint16_t)pio_encode_in(pio_pins, 1);
 
 		pio_program_t program = program_of(port);
@@ -267,4 +272,24 @@ ps2port_restart(struct ps2port *port)
 {
 	if (ps2port_running(port))
 		restart_sm(port);
+}
+
+const char *
+ps2port_describe(const struct ps2port *port, unsigned data_pin, char *text,
+    unsigned size)
+{
+	if (!ps2port_running(port)) {
+		snprintf(text, size, "off");
+		return text;
+	}
+
+	PIO pio = block_of(port);
+	unsigned sm = (unsigned)port->sm;
+
+	snprintf(text, size, "pio%d sm%u base %u pc %u fifo %u clk=%d "
+	    "data=%d bad=%lu", port->pio_block, sm, pio_get_gpio_base(pio),
+	    (unsigned)pio_sm_get_pc(pio, sm) - port->offset,
+	    pio_sm_get_rx_fifo_level(pio, sm), gpio_get(port->clock_pin),
+	    gpio_get(data_pin), (unsigned long)port->errors);
+	return text;
 }
