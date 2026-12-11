@@ -8,3 +8,6 @@ captures/
 /sd/
 __pycache__
 *.kicad_*.lck
+
+# Affinity keeps a lock beside a document while it is open
+*~lock~
