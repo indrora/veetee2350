@@ -23,11 +23,11 @@
  * those that exist yet).
  */
 static unsigned
-hotkey_tools(uint8_t tools[TOOL_COUNT])
+hotkey_tools(uint8_t tools[TOOL_HOTKEY_COUNT])
 {
 	unsigned count = 0;
 
-	for (unsigned tool = 0; tool < TOOL_COUNT; tool++)
+	for (unsigned tool = 0; tool < TOOL_HOTKEY_COUNT; tool++)
 		if (tool_ready((enum tool)tool))
 			tools[count++] = (uint8_t)tool;
 	return count;
@@ -36,7 +36,7 @@ hotkey_tools(uint8_t tools[TOOL_COUNT])
 static void
 draw_hotkeys(struct setup *setup)
 {
-	uint8_t tools[TOOL_COUNT];
+	uint8_t tools[TOOL_HOTKEY_COUNT];
 	unsigned count = hotkey_tools(tools);
 	unsigned top = setup_list_top(setup), rows = setup_list_rows(setup);
 	char name[24];
@@ -83,7 +83,7 @@ bind_hotkey(struct setup *setup, enum tool tool, const struct key_event *key)
 	keys_name(key->code, bound.byte, bound.mods, name, sizeof(name));
 	snprintf(setup->message, sizeof(setup->message), "%s: %s", name,
 	    tool_name(tool));
-	for (unsigned other = 0; other < TOOL_COUNT; other++) {
+	for (unsigned other = 0; other < TOOL_HOTKEY_COUNT; other++) {
 		if (other == tool ||
 		    !hotkey_matches(&setup->work.hotkeys[other], key))
 			continue;
@@ -99,7 +99,7 @@ bind_hotkey(struct setup *setup, enum tool tool, const struct key_event *key)
 static enum setup_action
 hotkeys_key(struct setup *setup, const struct key_event *key)
 {
-	uint8_t tools[TOOL_COUNT];
+	uint8_t tools[TOOL_HOTKEY_COUNT];
 	unsigned count = hotkey_tools(tools);
 	enum tool tool = (enum tool)tools[setup->hotkey_selected];
 

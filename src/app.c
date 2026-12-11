@@ -18,6 +18,7 @@
  * output underneath.
  */
 #include "app.h"
+#include "about.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -26,6 +27,7 @@
 #include "automation.h"
 #include "automation_hid.h"
 #include "board.h"
+#include "box.h"
 #include "build.h"
 #include "button.h"
 #include "capture_sd.h"
@@ -162,6 +164,12 @@ static unsigned running_resolution; /* video mode chosen at boot */
 static struct button bootsel;		/* tap: SET-UP; hold: factory reset */
 
 static bool in_setup;
+/* The About screen ("About", further down). `about_parked`: the showy
+ * one is up and the terminal's screens are in the cold store, so nothing
+ * may touch the terminal until close_about has brought them back. */
+static bool in_about;
+static bool about_parked;
+static void close_about(void);
 static struct setup setup;
 static struct grid setup_grid;
 /*
@@ -1340,6 +1348,7 @@ static void
 enter_setup(void)
 {
 	end_splash(); /* SET-UP is never hidden behind it */
+	close_about(); /* a BOOTSEL tap: the terminal's screens come back first */
 
 	struct grid *screen = term.screen;
 	struct cell blank = grid_make_cell(term.space_glyph, 0xffff, 0, 0);
@@ -2001,6 +2010,315 @@ replay_sink(const uint8_t *bytes, size_t len, void *ctx)
 	term_feed(&term, bytes, len);
 }
 
+/*
+ * --- About (lib/render/about.h, lib/term/park.c; devlog 053) -------------
+ *
+ * Tools > About. On a board with PSRAM it is the showy one: the splash's
+ * logo turning over a plasma, four facts and the credits scrolling by,
+ * drawn into a 320x240 framebuffer the terminal could never afford. It
+ * can here because, for as long as it is up, the terminal's big memory
+ * -- both screens' cells and the Sixel tile pool -- is parked in the
+ * cold store (term_park) and the heap is the picture's. Everything it
+ * shows is then in SRAM: the framebuffer, a copy of the logo out of
+ * flash, a small font of its own. Nothing the scanline reads is in
+ * PSRAM or flash (STYLE.md section 6); the PSRAM only holds what is NOT
+ * being looked at, which is what it is for.
+ *
+ * Opening, in order, and why that order:
+ *
+ *	render_pause		the renderer lets go of the grids
+ *	term_park		cells and pool: SRAM -> PSRAM, SRAM freed
+ *	about_open		framebuffer, logo, mask: malloc, first
+ *				picture drawn whole
+ *	video_set_scanline	about_scanline takes the screen
+ *
+ * The screen is the border colour between the first and the last (the
+ * time is in the debug log). Closing is the same backwards, with a wait
+ * of a few lines after the scanline is swapped back so the one that may
+ * still be reading the framebuffer has finished before it is freed.
+ * render.live is false in between, as during the boot splash and for
+ * the same reason: render_pause waits for the renderer's frame counter,
+ * which stands still while another callback draws.
+ *
+ * The line while it is up: the terminal is not fed (app_poll), because
+ * it has no screens to write on. Nothing is lost by that. Over USB the
+ * host just waits, as it does behind SET-UP's card scan; over the UART
+ * with RTS/CTS the receive ring fills and RTS stops the host. Over the
+ * UART with no flow control nothing can stop the host, so About gives
+ * way instead: once FEED_BACKLOG bytes are waiting (a quarter of the
+ * ring) it closes itself and the terminal takes them. So a quiet line
+ * may be watched for as long as you like and a busy one wins.
+ *
+ * Any key closes it; the key goes no further. So does a BOOTSEL tap, on
+ * its way to SET-UP (enter_setup).
+ *
+ * Without PSRAM (the Waveshare board), or if any of the memory can't be
+ * had, About is a box over the screen with the same four facts, like
+ * the Tools menu's: the terminal carries on underneath and nothing is
+ * parked.
+ */
+#define ABOUT_FONT "fmtowns-8x16" /* 40 columns of the framebuffer */
+#define ABOUT_BOX_COLS 40
+#define ABOUT_BOX_ROWS (ABOUT_FACTS + 4) /* border, facts, gap, hint, border */
+/*
+ * After the scanline callback is swapped back, how long before the
+ * framebuffer is freed: the callback changes between lines (video.h),
+ * and a line is 64 us at the slowest mode. Three of them.
+ */
+#define ABOUT_SETTLE_US 200
+
+static struct about about;
+static struct term_park about_park;
+static const struct term_cold about_cold = {coldmem_alloc, coldmem_release};
+static struct font about_font;
+static bool about_font_loaded;
+static char about_facts[ABOUT_FACTS][ABOUT_FACT_MAX];
+static struct cell about_box_cells[ABOUT_BOX_COLS * ABOUT_BOX_ROWS];
+static struct render_overlay about_box;
+/* For the debug log's account of how it went. */
+static uint32_t about_opened_ms;
+static uint32_t about_starved;
+
+/*
+ * The credits: who wrote what this is built from. One line; it scrolls.
+ * Names as each project gives them (the vendored LICENSE files, and
+ * tools/fonts.toml for the fonts).
+ */
+static const char about_credits[] =
+	"VeeTee 2350: a terminal on an RP2350, by Morgan Gangwere."
+	"   ***   "
+	"Standing on: libvterm (Paul Evans), PicoDVI (Luke Wren), "
+	"Pico-PIO-USB (sekigon-gonnoc), arduino-pico (Earle F. Philhower "
+	"III), TinyUSB, SdFat (Bill Greiman)."
+	"   ***   "
+	"Fonts: The Ultimate Oldschool PC Font Pack (VileR), Not Jam Mono "
+	"(Not Jam), Arbata Compact (Olga Yakovleva)."
+	"   ***   "
+	"Your session is parked in PSRAM. Any key brings it back.";
+
+/* The plain About: a box over the terminal, which carries on under it. */
+static void
+about_show_box(void)
+{
+	struct grid *screen = term.screen;
+	const struct box box = {
+		.font = &term.font,
+		.cells = about_box_cells,
+		.stride = ABOUT_BOX_COLS,
+		.cols = ABOUT_BOX_COLS,
+		.rows = ABOUT_BOX_ROWS,
+		.fg = theme_rgb565(term.options.fg_rgb),
+		.bg = theme_rgb565(term.options.bg_rgb),
+	};
+
+	box_frame(&box, "About");
+	for (unsigned line = 0; line < ABOUT_FACTS; line++)
+		(void)box_text(&box, 1 + line, 2, ABOUT_BOX_COLS - 1,
+					   about_facts[line], false);
+	(void)box_text(&box, ABOUT_BOX_ROWS - 2, 2, ABOUT_BOX_COLS - 1,
+				   "Any key closes", false);
+	about_box = (struct render_overlay){
+		.row = (uint8_t)(screen->rows > ABOUT_BOX_ROWS ? (screen->rows - ABOUT_BOX_ROWS) / 2 : 0),
+		.rows = ABOUT_BOX_ROWS,
+		.col = (uint16_t)(screen->cols > ABOUT_BOX_COLS ? (screen->cols - ABOUT_BOX_COLS) / 2 : 0),
+		.cols = ABOUT_BOX_COLS,
+		.cells = about_box_cells,
+	};
+	render.overlay[RENDER_OVERLAY_MENU] = &about_box;
+	render_plan(&render);
+}
+
+/*
+ * Give the terminal its screens back and the renderer the terminal.
+ * The renderer is paused and About's own memory already freed. A
+ * failure here cannot be shrugged off -- there is no screen to say so
+ * on -- and cannot happen unless something allocated behind our back
+ * (park.c says why), so it is a panic, with a name.
+ */
+static void
+about_restore(void)
+{
+	if (about_font_loaded)
+	{
+		font_free(&about_font);
+		about_font_loaded = false;
+	}
+	if (!term_unpark(&term, &about_park, &about_cold))
+		panic("About: no memory to bring the screens back");
+	render_init(&render, &term.font, term.screen);
+}
+
+static void
+open_about(void)
+{
+	const struct font_builtin *builtin = font_builtin_find(ABOUT_FONT);
+	const struct font *face = &term.font;
+	const struct about_text text = {
+		.facts = {about_facts[0], about_facts[1], about_facts[2],
+				  about_facts[3]},
+		.credits = about_credits,
+	};
+	const char *why = nullptr;
+	struct video_stats stats;
+
+	if (in_about)
+		return;
+	end_splash();
+	scroll_close();
+	snprintf(about_facts[0], ABOUT_FACT_MAX, "VeeTee 2350");
+	snprintf(about_facts[1], ABOUT_FACT_MAX, "%s build %s",
+			 VEETEE_BUILD_KIND, build_id);
+	snprintf(about_facts[2], ABOUT_FACT_MAX, "%s", machine.name);
+	snprintf(about_facts[3], ABOUT_FACT_MAX, "%s", VEETEE_REPO);
+	in_about = true;
+	if (coldmem_size() == 0)
+	{
+		about_show_box();
+		return;
+	}
+
+	uint32_t started = time_us_32();
+	size_t heap_before = board_free_heap();
+
+	/* The text renderer's own cost on this screen, to set About's
+	 * scanline beside in the log (close_about). */
+	video_get_stats(&stats);
+	uint32_t text_avg = stats.avg_render_cycles;
+	uint32_t text_max = stats.max_render_cycles;
+
+	render_pause(&render);
+	/* The scrollback's view, if one is waiting to be freed (scroll_tick):
+	 * with the renderer paused it can go now, and its 19-49 KB with it. */
+	if (scroll_grid.cells != nullptr)
+		grid_free(&scroll_grid);
+	if (!term_park(&term, &about_park, &about_cold))
+	{
+		why = "the cold store is full";
+	}
+	else
+	{
+		if (builtin != nullptr &&
+			font_load_psf2(&about_font, builtin->data, builtin->len) ==
+				FONT_OK)
+		{
+			about_font_loaded = true;
+			face = &about_font;
+		}
+		if (!about_open(&about, video_width(), video_height(), face,
+						splash_pixels, splash_background, &text, now_ms()))
+			why = "no memory for the picture";
+	}
+	if (why != nullptr)
+	{
+		size_t heap_parked = board_free_heap();
+
+		about_restore();
+		about_show_box();
+		if (VEETEE_DEBUG_BUILD)
+			usbio_printf("[about] plain: %s (heap %lu free, %lu "
+						 "parked; the picture wants %lu)\r\n",
+						 why, (unsigned long)heap_before,
+						 (unsigned long)heap_parked,
+						 (unsigned long)about_bytes(face));
+		return;
+	}
+	render.live = false; /* as behind the splash: see end_splash */
+	video_set_scanline(about_scanline, &about);
+	about_parked = true;
+	about_opened_ms = now_ms();
+	video_get_stats(&stats);
+	about_starved = stats.starved;
+	/* Two lines each, here and in close_about: usbio_printf's buffer
+	 * is 160 characters and a line cut short loses its newline. */
+	if (VEETEE_DEBUG_BUILD)
+	{
+		usbio_printf("[about] open in %lu us: parked %lu + %lu + %lu "
+					 "bytes; text scanline was %lu avg %lu max\r\n",
+					 (unsigned long)(time_us_32() - started),
+					 (unsigned long)about_park.bytes[0],
+					 (unsigned long)about_park.bytes[1],
+					 (unsigned long)about_park.bytes[2],
+					 (unsigned long)text_avg, (unsigned long)text_max);
+		usbio_printf("[about] heap %lu free before, %lu now; PSRAM %lu "
+					 "free\r\n",
+					 (unsigned long)heap_before,
+					 (unsigned long)board_free_heap(),
+					 (unsigned long)coldmem_free());
+	}
+}
+
+static void
+close_about(void)
+{
+	struct video_stats stats;
+
+	if (!in_about)
+		return;
+	in_about = false;
+	if (!about_parked)
+	{
+		render.overlay[RENDER_OVERLAY_MENU] = nullptr;
+		render_plan(&render);
+		return;
+	}
+	about_parked = false;
+
+	uint32_t started = time_us_32();
+	uint32_t shown_ms = now_ms() - about_opened_ms;
+
+	video_get_stats(&stats);
+	/* The renderer is still paused: it draws border until render_init. */
+	video_set_scanline(render_scanline, &render);
+	busy_wait_us(ABOUT_SETTLE_US);
+	about_close(&about);
+	about_restore();
+	render.live = true;
+	/*
+	 * How it went: pictures drawn and the rate, how many the beam
+	 * caught the main loop on (a seam), what the scanline cost against
+	 * the line's budget, and lines the video ring ran dry. (Kept,
+	 * gated: STYLE.md on measuring.)
+	 */
+	if (VEETEE_DEBUG_BUILD)
+	{
+		usbio_printf("[about] shown %lu ms: %lu pictures (%lu.%lu a "
+					 "second), %lu lapped; scanline %lu avg %lu max of %u "
+					 "cycles\r\n",
+					 (unsigned long)shown_ms,
+					 (unsigned long)about.passes,
+					 (unsigned long)(shown_ms ? about.passes * 1000u / shown_ms : 0),
+					 (unsigned long)(shown_ms ? about.passes * 10000u / shown_ms % 10 : 0),
+					 (unsigned long)about.lapped,
+					 (unsigned long)stats.avg_render_cycles,
+					 (unsigned long)stats.max_render_cycles,
+					 video_line_budget());
+		usbio_printf("[about] closed in %lu us; %lu lines starved; heap "
+					 "%lu free\r\n",
+					 (unsigned long)(time_us_32() - started),
+					 (unsigned long)(stats.starved - about_starved),
+					 (unsigned long)board_free_heap());
+	}
+}
+
+/*
+ * Main loop, while the showy About is up: draw what the beam has
+ * passed, and give way to a line nothing else can hold back (above).
+ */
+static void
+about_tick(void)
+{
+	if (!about_parked)
+		return;
+	about_draw(&about, now_ms());
+	if (line_on_uart && settings.line_flow == FLOW_NONE &&
+		serial_available() > FEED_BACKLOG)
+	{
+		close_about();
+		term_status_message(&term, "About closed: the host is sending",
+							now_ms());
+	}
+}
+
 static void
 open_menu(void)
 {
@@ -2016,6 +2334,8 @@ open_menu(void)
 	available[TOOL_CLEAR] = true;
 	available[TOOL_SOFT_RESET] = true;
 	available[TOOL_HARD_RESET] = true;
+	/* Not over a replay: it feeds the terminal, which About parks. */
+	available[TOOL_ABOUT] = !replay_sd_active();
 	/* File transfers join when they're built. */
 	state[TOOL_PRINTER] = settings.printer ? "on" : "off";
 	state[TOOL_CAPTURE] = settings.capture ? "on" : "off";
@@ -2083,6 +2403,9 @@ run_tool(enum tool tool)
 	case TOOL_HARD_RESET:
 		term_reset(&term);
 		break;
+	case TOOL_ABOUT:
+		open_about();
+		break;
 	default:
 		break; /* not built yet */
 	}
@@ -2092,7 +2415,7 @@ run_tool(enum tool tool)
 static int
 hotkey_tool(const struct key_event *key)
 {
-	for (unsigned tool = 0; tool < TOOL_COUNT; tool++)
+	for (unsigned tool = 0; tool < TOOL_HOTKEY_COUNT; tool++)
 		if (hotkey_matches(&settings.hotkeys[tool], key))
 			return (int)tool;
 	return -1;
@@ -2108,6 +2431,7 @@ handle_key(const struct key_event *key)
 		char name[24];
 		keys_name(key->code, key->byte, key->mods, name, sizeof(name));
 		usbio_printf("[key] %s -> %s\r\n", name, in_trial ? "mode trial" : in_config_error	   ? "config error"
+																	   : in_about			   ? "about"
 																	   : in_setup			   ? "set-up"
 																	   : in_menu			   ? "menu"
 																	   : in_scroll			   ? "scrollback"
@@ -2125,6 +2449,10 @@ handle_key(const struct key_event *key)
 	else if (in_config_error)
 	{
 		dismiss_config_error();
+	}
+	else if (in_about)
+	{
+		close_about(); /* any key, and it goes no further */
 	}
 	else if (in_setup)
 	{
@@ -3028,7 +3356,7 @@ void app_poll(void)
 	update_meter();
 	/* The status line and lights, once a frame (lib/term/status.h). */
 	static uint32_t status_frame;
-	if (render.frame != status_frame)
+	if (render.frame != status_frame && !about_parked)
 	{
 		status_frame = render.frame;
 		board_stage(STAGE_STATUS);
@@ -3069,12 +3397,14 @@ void app_poll(void)
 		board_boot_ok();
 		boot_marked_ok = true;
 	}
-	/* Host output waits while the Configuration Error is showing, and
-	 * while a replay has the screen (it stays in the USB buffers). */
+	/* Host output waits while the Configuration Error is showing,
+	 * while a replay has the screen (it stays in the USB buffers), and
+	 * while About has the terminal's screens parked ("About"). */
 	board_stage(STAGE_FEED_LINE);
 	if (!in_config_error && !in_trial && !replay_sd_active() &&
-		!line_held())
+		!line_held() && !about_parked)
 		feed_line();
+	about_tick();
 	poll_trial();
 	/* On the UART, what a program sends the idle CDC port goes
 	 * nowhere: drain it rather than let it back up into the host. */

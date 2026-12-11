@@ -40,4 +40,24 @@
 #define VEETEE_DEBUG_FEATURES	" automation" VEETEE_DEBUG_STATS \
 	VEETEE_DEBUG_PROFILE VEETEE_DEBUG_EXPERIMENTS
 
+/* Where the source lives, as the About screen prints it (40 columns). */
+#define VEETEE_REPO		"github.com/indrora/veetee2350"
+
+/* "release" or "debug", for people (the About screen). */
+#define VEETEE_BUILD_KIND	(VEETEE_DEBUG_BUILD ? "debug" : "release")
+
+/*
+ * The commit this was built from: `git describe --always --dirty=+`, so
+ * a short hash, with "+" for uncommitted changes; "unknown" outside a
+ * checkout. In src/build_id.c, which tools/pio_build_id.py writes before
+ * every firmware build.
+ */
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern const char build_id[];
+#ifdef __cplusplus
+}
+#endif
+
 #endif /* BUILD_H */

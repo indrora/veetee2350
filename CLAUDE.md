@@ -50,6 +50,13 @@
   HID (devlog 029). Debug text comes back over the HID (`--log`), never
   down the line. `'line:hold'` / `'line:go'` stop and restart the board reading its line (flow-control tests). Never leave the virtual BOOTSEL down: 5 s is a factory
   reset of the user's settings.
+- About (Tools > About, devlog 053): a 320x240 framebuffer effect
+  (`lib/render/about`) that runs while the terminal's screens and Sixel
+  pool are parked in PSRAM (`term_park` / `term_unpark`,
+  `lib/term/park.c`). While `about_parked` (`src/app.c`) nothing may
+  feed, reset or read the terminal. No PSRAM: a plain box. A new tool
+  that needs no hotkey goes after `TOOL_HOTKEY_COUNT`, which leaves the
+  settings record alone.
 - Fonts: edit `tools/fonts.toml`, then `cd tools && uv run ttf2psf.py`
   regenerates `fonts/psf/` and `lib/font/fonts_builtin.c`.
 - Boot splash: replace `assets/splash.png` (256x256, RGB565; its top-right pixel fills the screen), then

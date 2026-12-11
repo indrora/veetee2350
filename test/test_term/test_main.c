@@ -5,6 +5,7 @@
  * font's 80x30 grid. Each test feeds a byte string and inspects cells.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <unity.h>
@@ -1770,6 +1771,131 @@ test_scrollback_across_deccolm(void)
 	grid_free(&view);
 }
 
+/*
+ * Parking (lib/term/park.c): the screens and the tile pool go to a cold
+ * store and come back. The store here is the heap with a count on it,
+ * and one that can be told to run out.
+ */
+static unsigned cold_blocks;	/* allocated and not released */
+static unsigned cold_refuse_at;	/* refuse the Nth alloc (1-based); 0: never */
+static unsigned cold_allocs;
+
+static void *
+cold_alloc(size_t bytes)
+{
+	if (++cold_allocs == cold_refuse_at)
+		return nullptr;
+	cold_blocks++;
+	return malloc(bytes);
+}
+
+static void
+cold_release(void *block)
+{
+	cold_blocks--;
+	free(block);
+}
+
+static const struct term_cold cold_store = {cold_alloc, cold_release};
+
+static void
+test_park_round_trip(void)
+{
+	struct term_park park;
+	size_t bytes = (size_t)term.primary.cols * term.primary.rows *
+	    sizeof(struct cell);
+	struct cell *primary_was = malloc(bytes);
+	struct cell *alternate_was = malloc(bytes);
+	uint8_t *pool_was;
+	size_t pool_bytes;
+
+	cold_blocks = cold_allocs = cold_refuse_at = 0;
+	term_set_graphics_budget(&term, 64 * 1024, plenty_of_heap);
+	TEST_ASSERT_NOT_NULL(term.graphics.pool);
+	pool_bytes = term.graphics.pool_bytes;
+	for (size_t index = 0; index < pool_bytes; index++)
+		term.graphics.pool[index] = (uint8_t)(index * 7 + 3);
+	pool_was = malloc(pool_bytes);
+	memcpy(pool_was, term.graphics.pool, pool_bytes);
+
+	/* Something on each screen, and left on the alternate one. */
+	feed("primary\r\n\x1b[31mred\x1b[m");
+	feed("\x1b[?1049h\x1b[5;9Halternate");
+	TEST_ASSERT_EQUAL_PTR(&term.alternate, term.screen);
+	memcpy(primary_was, term.primary.cells, bytes);
+	memcpy(alternate_was, term.alternate.cells, bytes);
+
+	TEST_ASSERT_TRUE(term_park(&term, &park, &cold_store));
+	TEST_ASSERT_TRUE(park.parked);
+	TEST_ASSERT_EQUAL_UINT(3, cold_blocks);
+	TEST_ASSERT_NULL(term.primary.cells);
+	TEST_ASSERT_NULL(term.alternate.cells);
+	TEST_ASSERT_NULL(term.graphics.pool);
+	TEST_ASSERT_NULL(render.tiles);
+
+	TEST_ASSERT_TRUE(term_unpark(&term, &park, &cold_store));
+	TEST_ASSERT_FALSE(park.parked);
+	TEST_ASSERT_EQUAL_UINT(0, cold_blocks);
+	TEST_ASSERT_EQUAL_MEMORY(primary_was, term.primary.cells, bytes);
+	TEST_ASSERT_EQUAL_MEMORY(alternate_was, term.alternate.cells, bytes);
+	TEST_ASSERT_EQUAL_UINT(pool_bytes, term.graphics.pool_bytes);
+	TEST_ASSERT_EQUAL_MEMORY(pool_was, term.graphics.pool, pool_bytes);
+	TEST_ASSERT_EQUAL_PTR(term.graphics.pool, render.tiles);
+
+	/* Still the alternate screen, cursor where it was, and alive. */
+	TEST_ASSERT_EQUAL_PTR(&term.alternate, term.screen);
+	TEST_ASSERT_EQUAL(4, term.screen->cursor_row);
+	TEST_ASSERT_EQUAL(8 + 9, term.screen->cursor_col);
+	feed("!");
+	TEST_ASSERT_EQUAL(glyph('!'), cell_at(4, 17)->glyph);
+	feed("\x1b[?1049l");
+	TEST_ASSERT_EQUAL(glyph('p'), cell_at(0, 0)->glyph);
+	TEST_ASSERT_EQUAL(glyph('r'), cell_at(1, 0)->glyph);
+
+	/* Unparking twice is a harmless yes. */
+	TEST_ASSERT_TRUE(term_unpark(&term, &park, &cold_store));
+	free(primary_was);
+	free(alternate_was);
+	free(pool_was);
+}
+
+/* No pool (Sixel off, or the Waveshare's lean heap): two blocks move. */
+static void
+test_park_without_pool(void)
+{
+	struct term_park park;
+
+	cold_blocks = cold_allocs = cold_refuse_at = 0;
+	feed("text");
+	TEST_ASSERT_TRUE(term_park(&term, &park, &cold_store));
+	TEST_ASSERT_EQUAL_UINT(2, cold_blocks);
+	TEST_ASSERT_TRUE(term_unpark(&term, &park, &cold_store));
+	TEST_ASSERT_EQUAL_UINT(0, cold_blocks);
+	TEST_ASSERT_EQUAL(glyph('t'), cell_at(0, 0)->glyph);
+}
+
+/* A cold store that runs out part way: nothing moved, nothing leaked. */
+static void
+test_park_refused(void)
+{
+	struct term_park park;
+	struct cell *cells = term.primary.cells;
+
+	for (unsigned refuse = 1; refuse <= 2; refuse++) {
+		cold_blocks = cold_allocs = 0;
+		cold_refuse_at = refuse;
+		feed("x");
+		TEST_ASSERT_FALSE(term_park(&term, &park, &cold_store));
+		TEST_ASSERT_FALSE(park.parked);
+		TEST_ASSERT_EQUAL_UINT(0, cold_blocks);
+		TEST_ASSERT_EQUAL_PTR(cells, term.primary.cells);
+		TEST_ASSERT_NOT_NULL(term.alternate.cells);
+	}
+	cold_refuse_at = 0;
+	feed("y");
+	TEST_ASSERT_EQUAL(glyph('y'), cell_at(0, 2)->glyph);
+}
+
 int
 main(void)
 {
@@ -1845,5 +1971,8 @@ main(void)
 	RUN_TEST(test_scrollback_only_from_the_top);
 	RUN_TEST(test_scrollback_cleared);
 	RUN_TEST(test_scrollback_across_deccolm);
+	RUN_TEST(test_park_round_trip);
+	RUN_TEST(test_park_without_pool);
+	RUN_TEST(test_park_refused);
 	return UNITY_END();
 }

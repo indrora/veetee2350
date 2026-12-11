@@ -38,7 +38,7 @@ struct menu {
 	unsigned	 selected;	/* index into items[] */
 	uint8_t		 items[TOOL_COUNT];	/* enum tool, menu order */
 	char		 state[TOOL_COUNT][MENU_STATE_MAX];	/* "on" ... */
-	struct hotkey	 hotkeys[TOOL_COUNT];
+	struct hotkey	 hotkeys[TOOL_COUNT];	/* past TOOL_HOTKEY_COUNT: none */
 	struct cell	 cells[MENU_ROWS * MENU_COLS];
 	struct render_overlay overlay;	/* points into cells */
 };
@@ -53,7 +53,7 @@ void	menu_open(struct menu *menu, const struct font *font, uint16_t fg,
 	    uint16_t bg, unsigned cols, unsigned rows,
 	    const bool available[TOOL_COUNT],
 	    const char *const state[TOOL_COUNT],
-	    const struct hotkey hotkeys[TOOL_COUNT]);
+	    const struct hotkey hotkeys[TOOL_HOTKEY_COUNT]);
 
 /* Up/Down move, Enter picks (returns the enum tool), Esc closes. */
 int	menu_key(struct menu *menu, const struct key_event *key);

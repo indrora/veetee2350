@@ -302,6 +302,46 @@ unsigned term_scrollback_view(struct term *term, struct grid *view,
 	    unsigned back);
 
 /* Attach a printer (nullptr: none -- MC is ignored, DSR says so). */
+/*
+ * Parking (park.c): move the terminal's big memory -- both screens'
+ * cells and the Sixel tile pool -- out of the heap into a cold store,
+ * and bring it back. It is how something else (the About screen) gets
+ * to use most of the SRAM for a while and the session comes back
+ * exactly as it was: every cell, the cursor, the alternate screen, the
+ * pictures. The scrollback is not touched; it is cold already.
+ *
+ * WHILE PARKED THE TERMINAL HAS NO SCREENS. The caller must have the
+ * renderer off its grids before term_park (render_pause, or another
+ * scanline callback), and between the two calls must not feed it, reset
+ * it, configure it, poll its status line or read its grids. Keys may
+ * still be encoded (term_key_bytes). Core 0, thread code.
+ *
+ * term_park: false if the cold store can't hold it all, and then
+ * nothing has moved. term_unpark: false if the screens can't be had
+ * back from the heap, and then it is still parked -- free something and
+ * call again. A pool that can't be had back is not a failure: the
+ * pictures are dropped and the text returns. Unparking what isn't
+ * parked is a harmless yes.
+ */
+#define TERM_PARK_BLOCKS	3
+
+struct term_cold {
+	void	*(*alloc)(size_t bytes);	/* nullptr: none to be had */
+	void	 (*release)(void *block);
+};
+
+struct term_park {
+	void		*cold[TERM_PARK_BLOCKS];	/* where each went */
+	size_t		 bytes[TERM_PARK_BLOCKS];	/* 0: nothing to move */
+	bool		 tiles_shown;	/* the renderer had the pool */
+	bool		 parked;
+};
+
+[[nodiscard]] bool term_park(struct term *term, struct term_park *park,
+	    const struct term_cold *cold);
+[[nodiscard]] bool term_unpark(struct term *term, struct term_park *park,
+	    const struct term_cold *cold);
+
 void	term_set_printer(struct term *term,
 	    const struct term_printer *printer);
 

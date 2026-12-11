@@ -1,6 +1,8 @@
 .pio/
 .vscode/
 *.uf2
+# The commit a build was made from (tools/pio_build_id.py)
+/src/build_id.c
 captures/
 .venv/
 

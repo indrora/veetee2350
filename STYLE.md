@@ -73,7 +73,7 @@ parallel one.
 Every public symbol starts with its module's prefix (`video_`, `usbio_`,
 `serial_`,
 `flashcfg_`, `board_`, `term_`, `render_`, `grid_`, `font_`, `keys_`,
-`settings_`, `setup_`).
+`settings_`, `setup_`, `about_`).
 
 ## 4. Project layout and layering
 

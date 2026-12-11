@@ -56,6 +56,7 @@ was learned.
 50. [The PS/2 socket: hw2's mini-DIN types; `wait gpio` ran free with the PIO window moved](050-ps2-port.md)
 51. [Is anyone there? PS/2 unplug and replug: sending Echo from the same state machine](051-ps2-replug.md)
 52. [The PS/2 keyboard's lock lights: ED, FA, bits, FA](052-ps2-leds.md)
+53. [An About screen, and somewhere to put the terminal meanwhile](053-about-screen.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`
