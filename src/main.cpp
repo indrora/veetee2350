@@ -175,7 +175,7 @@ board_bootsel_pressed(void)
 extern "C" void
 setup(void)
 {
-	Serial.setStringDescriptor("VeeTee line");
+	Serial.setStringDescriptor("VT2350 Serial UART");
 	Serial.begin(115200);
 #if VEETEE_DEBUG_BUILD
 	automation_hid.setStringDescriptor("VeeTee automation");

@@ -84,6 +84,22 @@ bool	board_last_crash(struct board_crash *out);
 void	board_stage(uint8_t stage);
 void	board_hang_catcher_start(void);
 
+
+enum board_reset_kind {
+	BOARD_RESET_NONE,			// placeholder value so that 0 represents no reset
+	BOARD_RESET_UNKNOWN,
+	BOARD_RESET_POWER_ON,
+	BOARD_RESET_BROWN_OUT,
+	BOARD_RESET_RUN_PIN,
+	BOARD_RESET_WATCHDOG,
+	BOARD_RESET_DEBUGGER,
+	BOARD_RESET_GLITCH_DETECTOR,
+	BOARD_RESET_SOFTWARE
+};
+
+const char *board_reset_kind_to_string(enum board_reset_kind kind);
+
+
 /*
  * Why the chip last reset, from the RP2350's latched flags (POWMAN
  * CHIP_RESET): "power-on", "brown-out", "RUN pin", "watchdog",
@@ -92,7 +108,7 @@ void	board_hang_catcher_start(void);
  * straight from the supply, and a keyboard plugged in while running can
  * pull it down far enough (devlog 027).
  */
-const char *board_reset_reason(void);
+enum board_reset_kind board_reset_reason(void);
 
 /*
  * Bytes malloc can still hand out: the heap's span (end of .bss up to

@@ -66,24 +66,25 @@
 static_assert(sizeof(struct settings) <= FLASHCFG_MAX);
 /* The renderer is pure and can't include video_modes.h to say so. */
 static_assert(RENDER_MAX_WIDTH >= VIDEO_MAX_WIDTH &&
-    RENDER_MAX_HEIGHT >= VIDEO_MAX_HEIGHT);
+			  RENDER_MAX_HEIGHT >= VIDEO_MAX_HEIGHT);
 
-#define BOOTSEL_POLL_MS		50
-#define BOOTSEL_HOLD_MS		1000	/* down this long: a hold, not a tap */
-#define BOOTSEL_RESET_MS	5000	/* held this long: factory reset */
-#define BOOT_HEALTHY_MS		60000	/* then the crash count clears */
-#define CRASHES_MAX		2	/* in a row: boot with factory defaults */
-#define VISUAL_BELL_MS		100
-#define TRIAL_MS		15000	/* to say "keep this video mode" */
-#define SPLASH_MS		3000	/* the boot splash, from first picture */
-#define SPLASH_GRACE_MS		2000	/* longer, for a USB device settling */
+#define BOOTSEL_POLL_MS 50
+#define BOOTSEL_HOLD_MS 1000  /* down this long: a hold, not a tap */
+#define BOOTSEL_RESET_MS 5000 /* held this long: factory reset */
+#define BOOT_HEALTHY_MS 60000 /* then the crash count clears */
+#define CRASHES_MAX 2		  /* in a row: boot with factory defaults */
+#define VISUAL_BELL_MS 100
+#define TRIAL_MS 15000		 /* to say "keep this video mode" */
+#define SPLASH_MS 3000		 /* the boot splash, from first picture */
+#define SPLASH_GRACE_MS 2000 /* longer, for a USB device settling */
 
 /*
  * Main-loop stages, for the crash breadcrumb (board.h, board_stage): the
  * last one written says where the main loop was when the board died.
  * Numbered, not named, in the register; named here for the red screen.
  */
-enum stage {
+enum stage
+{
 	STAGE_INIT = 1,
 	STAGE_VIDEO,
 	STAGE_STATUS,
@@ -129,7 +130,8 @@ describe_crash(char *out, size_t size)
 	out[0] = '\0';
 	if (!board_last_crash(&crash))
 		return;
-	switch (crash.kind) {
+	switch (crash.kind)
+	{
 	case BOARD_CRASH_FAULT:
 		kind = "HardFault";
 		break;
@@ -144,21 +146,19 @@ describe_crash(char *out, size_t size)
 	int len = snprintf(out, size, "%s", kind);
 	if (crash.kind != BOARD_CRASH_WATCHDOG && len > 0 && (size_t)len < size)
 		len += snprintf(out + len, size - (size_t)len,
-		    " at pc=0x%08lx lr=0x%08lx", (unsigned long)crash.pc,
-		    (unsigned long)crash.lr);
+						" at pc=0x%08lx lr=0x%08lx", (unsigned long)crash.pc,
+						(unsigned long)crash.lr);
 	if (len > 0 && (size_t)len < size)
 		len += snprintf(out + len, size - (size_t)len, "; loop: %s%s%s",
-		    stage < STAGE_COUNT && stage_names[stage] != nullptr ?
-		    stage_names[stage] : "?",
-		    (crash.crumbs & BOARD_CRUMB_USB) ? "; in USB IRQ" : "",
-		    (crash.crumbs & BOARD_CRUMB_RENDER) ? "; in render IRQ" :
-		    "");
+						stage < STAGE_COUNT && stage_names[stage] != nullptr ? stage_names[stage] : "?",
+						(crash.crumbs & BOARD_CRUMB_USB) ? "; in USB IRQ" : "",
+						(crash.crumbs & BOARD_CRUMB_RENDER) ? "; in render IRQ" : "");
 }
 
 static struct render render;
 static struct term term;
 static struct settings settings;	/* in effect now */
-static unsigned running_resolution;	/* video mode chosen at boot */
+static unsigned running_resolution; /* video mode chosen at boot */
 static struct button bootsel;		/* tap: SET-UP; hold: factory reset */
 
 static bool in_setup;
@@ -173,8 +173,8 @@ static struct grid setup_grid;
  * depend on the heap: 19 KB, always there. On a bigger screen it's a
  * centred 80x30 panel, as on a VT220, and its list scrolls.
  */
-#define SETUP_COLS	80
-#define SETUP_ROWS	30
+#define SETUP_COLS 80
+#define SETUP_ROWS 30
 static struct cell setup_cells[SETUP_COLS * SETUP_ROWS];
 
 /* Configuration Error screen: problems collected while applying. */
@@ -218,8 +218,7 @@ static bool line_on_uart;
 static size_t
 line_read(char *buf, size_t cap)
 {
-	return line_on_uart ? serial_read((uint8_t *)buf, cap) :
-	    usbio_read(USBIO_LINE, buf, cap);
+	return line_on_uart ? serial_read((uint8_t *)buf, cap) : usbio_read(USBIO_LINE, buf, cap);
 }
 
 static void
@@ -243,7 +242,8 @@ line_apply(void)
 	unsigned uart = settings.line_port == LINE_UART2 ? 1 : 0;
 
 	if (settings.line_port != LINE_UART &&
-	    settings.line_port != LINE_UART2) {
+		settings.line_port != LINE_UART2)
+	{
 		serial_end();
 		line_on_uart = false;
 		return;
@@ -285,15 +285,15 @@ now_ms(void)
  * mode that failed its trial). The title and the closing words follow
  * what is on the screen.
  */
-static bool problems_defaulted;		/* a config_problem is listed */
-static const char *problems_title;	/* nullptr: "Configuration Error" */
+static bool problems_defaulted;	   /* a config_problem is listed */
+static const char *problems_title; /* nullptr: "Configuration Error" */
 
 static void
 problem_note(const char *what, const char *why)
 {
 	int len = snprintf(problems + problems_len,
-	    sizeof(problems) - problems_len, "  \x1b[1m%s\x1b[22m\r\n    %s\r\n",
-	    what, why);
+					   sizeof(problems) - problems_len, "  \x1b[1m%s\x1b[22m\r\n    %s\r\n",
+					   what, why);
 
 	if (len > 0 && problems_len + (size_t)len < sizeof(problems))
 		problems_len += (size_t)len;
@@ -317,12 +317,11 @@ static void
 show_config_problems(void)
 {
 	static const char defaulted[] =
-	    "\r\n  Using the defaults for these instead. Saved settings are\r\n"
-	    "  unchanged until you save in SET-UP.\r\n";
+		"\r\n  Using the defaults for these instead. Saved settings are\r\n"
+		"  unchanged until you save in SET-UP.\r\n";
 	static const char tail[] =
-	    "\r\n  \x1b[1mPress any key to continue.\x1b[22m";
-	const char *title = problems_title != nullptr ? problems_title :
-	    "Configuration Error";
+		"\r\n  \x1b[1mPress any key to continue.\x1b[22m";
+	const char *title = problems_title != nullptr ? problems_title : "Configuration Error";
 	char head[128];
 	int len;
 
@@ -330,13 +329,14 @@ show_config_problems(void)
 		return;
 	/* Double height: the same line twice, top halves then bottoms. */
 	len = snprintf(head, sizeof(head),
-	    "\x1b[?25l\x1b[0;1;97;41m\x1b[2J\x1b[H\r\n"
-	    "\x1b#3  %s\r\n\x1b#4  %s\r\n\x1b[22m\r\n", title, title);
+				   "\x1b[?25l\x1b[0;1;97;41m\x1b[2J\x1b[H\r\n"
+				   "\x1b#3  %s\r\n\x1b#4  %s\r\n\x1b[22m\r\n",
+				   title, title);
 	term_feed(&term, (const uint8_t *)head, (size_t)len);
 	term_feed(&term, (const uint8_t *)problems, problems_len);
 	if (problems_defaulted)
 		term_feed(&term, (const uint8_t *)defaulted,
-		    sizeof(defaulted) - 1);
+				  sizeof(defaulted) - 1);
 	term_feed(&term, (const uint8_t *)tail, sizeof(tail) - 1);
 	problems_len = 0;
 	problems_defaulted = false;
@@ -398,10 +398,10 @@ dismiss_config_error(void)
  * still has the crash guard behind it: CRASHES_MAX bad boots in a row
  * run on factory defaults.
  */
-#define TRIAL_SELFTEST_MS	500
-#define TRIAL_COLDMEM_BYTES	(64u * 1024u)
+#define TRIAL_SELFTEST_MS 500
+#define TRIAL_COLDMEM_BYTES (64u * 1024u)
 
-static bool trial_alert;	/* this trial's mode overclocks */
+static bool trial_alert; /* this trial's mode overclocks */
 
 /*
  * Modes that failed a trial, a bit each, for SET-UP's Resolution page.
@@ -426,30 +426,33 @@ trial_failed_notice(unsigned id, enum board_trial_end why, const char *crash)
 	const char *name = mode->width != 0 ? mode->name : "That video mode";
 	unsigned mhz = timing != nullptr ? timing->bit_clk_khz / 1000u : 0;
 	bool overclocked = timing != nullptr &&
-	    video_timing_overclocked(timing);
+					   video_timing_overclocked(timing);
 	char text[160];
 
-	switch (why) {
+	switch (why)
+	{
 	case BOARD_TRIAL_SELFTEST:
 		snprintf(text, sizeof(text), "The chip failed its self-test "
-		    "at %u MHz: it can't hold this clock.", mhz);
+									 "at %u MHz: it can't hold this clock.",
+				 mhz);
 		break;
 	case BOARD_TRIAL_UNSAVED:
 		snprintf(text, sizeof(text), "The mode worked, but saving it "
-		    "failed: flash would not take it.");
+									 "failed: flash would not take it.");
 		break;
 	default:
 		if (overclocked)
 			snprintf(text, sizeof(text), "The chip stopped at "
-			    "%u MHz: it can't hold this clock.", mhz);
+										 "%u MHz: it can't hold this clock.",
+					 mhz);
 		else
 			snprintf(text, sizeof(text), "The board stopped "
-			    "while trying it.");
+										 "while trying it.");
 		break;
 	}
 	problem_note(name, text);
 	snprintf(text, sizeof(text), "Still in %s, as before.",
-	    video_mode(running_resolution)->name);
+			 video_mode(running_resolution)->name);
 	problem_note("Nothing was saved", text);
 	/*
 	 * An overclock that stops needs no post-mortem; anything else
@@ -463,7 +466,7 @@ trial_failed_notice(unsigned id, enum board_trial_end why, const char *crash)
 		trial_failed_modes |= 1u << id;
 	if (VEETEE_DEBUG_BUILD)
 		usbio_printf("[trial] failed: %s, why %d%s%s\r\n", name,
-		    (int)why, crash[0] != '\0' ? "; " : "", crash);
+					 (int)why, crash[0] != '\0' ? "; " : "", crash);
 }
 
 static bool
@@ -482,7 +485,8 @@ trial_modes(void)
 {
 	uint32_t modes = 0;
 
-	for (unsigned id = 0; id < VIDEO_MODE_COUNT; id++) {
+	for (unsigned id = 0; id < VIDEO_MODE_COUNT; id++)
+	{
 		const struct video_mode *mode = video_mode(id);
 		const struct video_timing *timing = video_mode_timing(id);
 		/*
@@ -492,9 +496,9 @@ trial_modes(void)
 		 * which is not what it would be getting.
 		 */
 		if (id != VIDEO_MODE_640x480 && (!edid_lists_mode(&monitor,
-		    mode->width, mode->height, mode->refresh_hz) ||
-		    video_mode_overclocked(id) ||
-		    (timing != nullptr && timing->interlaced)))
+														  mode->width, mode->height, mode->refresh_hz) ||
+										 video_mode_overclocked(id) ||
+										 (timing != nullptr && timing->interlaced)))
 			modes |= 1u << id;
 	}
 	return modes;
@@ -514,7 +518,8 @@ range_modes(void)
 
 	if (!monitor.has_range)
 		return 0;
-	for (unsigned id = 0; id < VIDEO_MODE_COUNT; id++) {
+	for (unsigned id = 0; id < VIDEO_MODE_COUNT; id++)
+	{
 		unsigned refresh = video_mode(id)->refresh_hz;
 		if (refresh < monitor.min_v_hz || refresh > monitor.max_v_hz)
 			modes |= 1u << id;
@@ -528,31 +533,33 @@ show_trial(void)
 {
 	char text[640];
 	char why[2][72] = {"The monitor doesn't list this mode, so it is on "
-	    "trial.", ""};
+					   "trial.",
+					   ""};
 	const struct video_timing *timing =
-	    video_mode_timing(running_resolution);
+		video_mode_timing(running_resolution);
 
-	if (trial_alert && timing != nullptr) {
+	if (trial_alert && timing != nullptr)
+	{
 		snprintf(why[0], sizeof(why[0]), "This mode overclocks the "
-		    "chip (%u MHz), so it is on trial.",
-		    (unsigned)(timing->bit_clk_khz / 1000u));
+										 "chip (%u MHz), so it is on trial.",
+				 (unsigned)(timing->bit_clk_khz / 1000u));
 		snprintf(why[1], sizeof(why[1]), "If the chip can't hold "
-		    "it, it goes back by itself.");
+										 "it, it goes back by itself.");
 	}
 	int len = snprintf(text, sizeof(text),
-	    "\x1b[?25l\x1b[0;1;97;44m\x1b[2J\x1b[H\r\n"
-	    "\x1b#3  New video mode\r\n"
-	    "\x1b#4  New video mode\r\n\x1b[22m\r\n"
-	    "  %s\r\n"
-	    "  %s\r\n"
-	    "  %s\r\n"
-	    "\r\n"
-	    "  \x1b[1mPress Enter to keep it.\x1b[22m\r\n"
-	    "\r\n"
-	    "  Any other key, or no key, goes back to\r\n"
-	    "  %s.\r\n",
-	    video_mode(running_resolution)->name, why[0], why[1],
-	    video_mode(trial_previous)->name);
+					   "\x1b[?25l\x1b[0;1;97;44m\x1b[2J\x1b[H\r\n"
+					   "\x1b#3  New video mode\r\n"
+					   "\x1b#4  New video mode\r\n\x1b[22m\r\n"
+					   "  %s\r\n"
+					   "  %s\r\n"
+					   "  %s\r\n"
+					   "\r\n"
+					   "  \x1b[1mPress Enter to keep it.\x1b[22m\r\n"
+					   "\r\n"
+					   "  Any other key, or no key, goes back to\r\n"
+					   "  %s.\r\n",
+					   video_mode(running_resolution)->name, why[0], why[1],
+					   video_mode(trial_previous)->name);
 
 	term_feed(&term, (const uint8_t *)text, (size_t)len);
 }
@@ -564,7 +571,7 @@ end_trial(bool keep)
 
 	if (VEETEE_DEBUG_BUILD)
 		usbio_printf("[trial] %s %s\r\n", keep ? "kept" : "left",
-		    video_mode(running_resolution)->name);
+					 video_mode(running_resolution)->name);
 	/*
 	 * One more look at the chip before the mode is made to last. From
 	 * here on, leaving is a failed trial with a reason, and the next
@@ -573,22 +580,24 @@ end_trial(bool keep)
 	 */
 	if (keep && trial_alert && !trial_selftest())
 		board_trial_fail(BOARD_TRIAL_SELFTEST);
-	if (keep) {
+	if (keep)
+	{
 		/* settings is what flash holds, but for the mode. */
 		settings_seal(&settings);
 		if (!flashcfg_write(&settings, sizeof(settings)))
 			board_trial_fail(BOARD_TRIAL_UNSAVED);
 	}
 	if (!keep)
-		board_reboot();		/* flash never heard of it */
+		board_reboot(); /* flash never heard of it */
 	board_trial_over();
 	in_trial = false;
-	if (trial_alert) {
+	if (trial_alert)
+	{
 		trial_alert = false;
 		board_watchdog_alert(false);
 	}
 	term_feed(&term, (const uint8_t *)clear, sizeof(clear) - 1);
-	show_config_problems();		/* if any were waiting behind us */
+	show_config_problems(); /* if any were waiting behind us */
 }
 
 static void
@@ -600,7 +609,8 @@ poll_trial(void)
 	if (!in_trial)
 		return;
 	/* The splash doesn't excuse the chip. */
-	if (trial_alert && now - tested >= TRIAL_SELFTEST_MS) {
+	if (trial_alert && now - tested >= TRIAL_SELFTEST_MS)
+	{
 		tested = now;
 		if (!trial_selftest())
 			board_trial_fail(BOARD_TRIAL_SELFTEST);
@@ -611,10 +621,11 @@ poll_trial(void)
 	if ((int32_t)(trial_until - now) <= 0)
 		end_trial(false);
 	uint32_t seconds = (trial_until - now + 999) / 1000;
-	if (seconds != shown) {
+	if (seconds != shown)
+	{
 		char text[48];
 		int len = snprintf(text, sizeof(text),
-		    "\x1b[14;3HGoing back in %2lu s ", (unsigned long)seconds);
+						   "\x1b[14;3HGoing back in %2lu s ", (unsigned long)seconds);
 		term_feed(&term, (const uint8_t *)text, (size_t)len);
 		shown = seconds;
 	}
@@ -636,19 +647,22 @@ settings_font(void)
 
 	if (builtin != nullptr)
 		return builtin;
-	if (strncmp(settings.font, SETTINGS_CARD_PREFIX, prefix) == 0) {
+	if (strncmp(settings.font, SETTINGS_CARD_PREFIX, prefix) == 0)
+	{
 		builtin = card_font(settings.font + prefix, term.font_source,
-		    error, sizeof(error));
+							error, sizeof(error));
 		if (builtin != nullptr)
 			return builtin;
 		snprintf(what, sizeof(what), "Font /fonts/%.32s.psf",
-		    settings.font + prefix);
+				 settings.font + prefix);
 		config_problem(what, error);
-	} else {
+	}
+	else
+	{
 		config_problem("Font", "unknown built-in font name");
 	}
 	snprintf(settings.font, sizeof(settings.font), "%s",
-	    font_builtins[0].name);
+			 font_builtins[0].name);
 	return &font_builtins[0];
 }
 
@@ -659,9 +673,11 @@ settings_colours(struct term_options *options)
 	struct base16_terminal colours;
 	char error[64], what[96];
 
-	if (settings.scheme_file[0] != '\0') {
+	if (settings.scheme_file[0] != '\0')
+	{
 		if (card_scheme(settings.scheme_file, &colours, error,
-		    sizeof(error))) {
+						sizeof(error)))
+		{
 			memcpy(options->fg_rgb, colours.fg, 3);
 			memcpy(options->bg_rgb, colours.bg, 3);
 			memcpy(options->ansi, colours.ansi, sizeof(options->ansi));
@@ -669,7 +685,7 @@ settings_colours(struct term_options *options)
 			return;
 		}
 		snprintf(what, sizeof(what), "Colour scheme /schemes/%s.yaml",
-		    settings.scheme_file);
+				 settings.scheme_file);
 		config_problem(what, error);
 		settings.scheme_file[0] = '\0';
 		settings.scheme = SCHEME_XTERM;
@@ -680,12 +696,12 @@ settings_colours(struct term_options *options)
 
 /* settings.h's status modes are term's, by number. */
 static_assert((int)STATUS_HIDDEN == (int)TERM_STATUS_HIDDEN &&
-    (int)STATUS_BOTTOM == (int)TERM_STATUS_BOTTOM &&
-    (int)STATUS_TOP == (int)TERM_STATUS_TOP &&
-    (int)STATUS_PEEK_BOTTOM == (int)TERM_STATUS_PEEK_BOTTOM &&
-    (int)STATUS_PEEK_TOP == (int)TERM_STATUS_PEEK_TOP &&
-    (int)STATUS_MODE_COUNT == (int)TERM_STATUS_MODES,
-    "status line modes differ");
+				  (int)STATUS_BOTTOM == (int)TERM_STATUS_BOTTOM &&
+				  (int)STATUS_TOP == (int)TERM_STATUS_TOP &&
+				  (int)STATUS_PEEK_BOTTOM == (int)TERM_STATUS_PEEK_BOTTOM &&
+				  (int)STATUS_PEEK_TOP == (int)TERM_STATUS_PEEK_TOP &&
+				  (int)STATUS_MODE_COUNT == (int)TERM_STATUS_MODES,
+			  "status line modes differ");
 
 /* The status line's standing text: what's switched on or running. */
 static void
@@ -694,18 +710,18 @@ show_state(void)
 	char text[STATUS_TEXT_MAX] = "", part[STATUS_TEXT_MAX];
 	size_t len = 0;
 
-	if (replay_sd_active()) {
+	if (replay_sd_active())
+	{
 		replay_sd_describe(part, sizeof(part));
 		len += (size_t)snprintf(text + len, sizeof(text) - len, "%s  ",
-		    part);
+								part);
 	}
 	if (settings.capture && len < sizeof(text))
 		len += (size_t)snprintf(text + len, sizeof(text) - len,
-		    "Rec %s  ", capture_sd_name()[0] != '\0' ?
-		    capture_sd_name() : "on");
+								"Rec %s  ", capture_sd_name()[0] != '\0' ? capture_sd_name() : "on");
 	if (settings.printer && len < sizeof(text))
 		len += (size_t)snprintf(text + len, sizeof(text) - len,
-		    "Printer  ");
+								"Printer  ");
 	if (len > sizeof(text) - 1)
 		len = sizeof(text) - 1;
 	while (len > 0 && text[len - 1] == ' ')
@@ -724,8 +740,7 @@ show_bytes(const uint8_t *bytes, size_t len)
 static size_t
 line_available(void)
 {
-	return line_on_uart ? serial_available() :
-	    usbio_available(USBIO_LINE);
+	return line_on_uart ? serial_available() : usbio_available(USBIO_LINE);
 }
 
 /*
@@ -743,9 +758,9 @@ line_available(void)
  * large file over USB -- output is fed mid-frame too, a pass at a time,
  * trading tearing for throughput.
  */
-#define FEED_CHUNK	64
-#define FEED_BACKLOG	2048
-#define FEED_BUSY_MAX	256	/* bytes a pass, mid-frame */
+#define FEED_CHUNK 64
+#define FEED_BACKLOG 2048
+#define FEED_BUSY_MAX 256 /* bytes a pass, mid-frame */
 
 /* Running totals for the stats build's [feed] line. */
 static uint32_t feed_idle_bytes, feed_busy_bytes, feed_frames;
@@ -781,16 +796,19 @@ read_edid(void)
 {
 	static_assert(DDC_BLOCK_SIZE == EDID_BLOCK_SIZE);
 
-	if (machine.ddc.i2c < 0) {
+	if (machine.ddc.i2c < 0)
+	{
 		monitor_state = "no DDC on this board";
 		return;
 	}
-	if (!ddc_read_block(0, monitor_raw[0])) {
+	if (!ddc_read_block(0, monitor_raw[0]))
+	{
 		monitor_state = "no answer";
 		return;
 	}
 	monitor_raw_blocks = 1;
-	switch (edid_parse_base(monitor_raw[0], &monitor)) {
+	switch (edid_parse_base(monitor_raw[0], &monitor))
+	{
 	case EDID_OK:
 		break;
 	case EDID_BAD_CHECKSUM:
@@ -804,7 +822,8 @@ read_edid(void)
 	/* One extension is all DDC reads (ddc.h); more are ignored. */
 	if (monitor.extensions == 0)
 		return;
-	if (!ddc_read_block(1, monitor_raw[1])) {
+	if (!ddc_read_block(1, monitor_raw[1]))
+	{
 		monitor_state = "ok, extension unread";
 		return;
 	}
@@ -851,27 +870,30 @@ monitor_words(void)
 	static char words[200];
 	size_t size = sizeof(words);
 
-	if (monitor.version == 0) {
+	if (monitor.version == 0)
+	{
 		snprintf(words, size, "Monitor: %s. Every mode but 640x480 "
-		    "@ 60 will ask to be kept.", monitor_state);
+							  "@ 60 will ask to be kept.",
+				 monitor_state);
 		return words;
 	}
 	int len = snprintf(words, size, "Monitor: %s %s (%s), EDID %u.%u",
-	    monitor.vendor, monitor.name[0] != '\0' ? monitor.name : "?",
-	    monitor.hdmi ? "HDMI" : "DVI", monitor.version, monitor.revision);
+					   monitor.vendor, monitor.name[0] != '\0' ? monitor.name : "?",
+					   monitor.hdmi ? "HDMI" : "DVI", monitor.version, monitor.revision);
 	/* The limits the modes made for it are held to (videomode.h). */
-	if (len > 0 && (size_t)len < size) {
+	if (len > 0 && (size_t)len < size)
+	{
 		if (monitor.has_range)
 			snprintf(words + len, size - (size_t)len,
-			    ".  Range: %u-%u Hz, %u-%u kHz.  Enter on "
-			    "Resolution lists its modes.",
-			    monitor.min_v_hz, monitor.max_v_hz,
-			    monitor.min_h_khz, monitor.max_h_khz);
+					 ".  Range: %u-%u Hz, %u-%u kHz.  Enter on "
+					 "Resolution lists its modes.",
+					 monitor.min_v_hz, monitor.max_v_hz,
+					 monitor.min_h_khz, monitor.max_h_khz);
 		else
 			snprintf(words + len, size - (size_t)len,
-			    ".  No range given: taken as %u Hz or more.  "
-			    "Enter on Resolution lists its modes.",
-			    VIDEOMODE_ASSUMED_MIN_REFRESH);
+					 ".  No range given: taken as %u Hz or more.  "
+					 "Enter on Resolution lists its modes.",
+					 VIDEOMODE_ASSUMED_MIN_REFRESH);
 	}
 	return words;
 }
@@ -884,31 +906,33 @@ monitor_words(void)
  * mode's sysclk change, and save_work asks again after a flash write,
  * the two things that could unseat it.
  */
-#define COLDMEM_TEST_BYTES	(4u * 1024u * 1024u)
+#define COLDMEM_TEST_BYTES (4u * 1024u * 1024u)
 
 static void
 describe_coldmem(const char *when, char *out, size_t size)
 {
 	size_t bytes = coldmem_size();
 
-	if (bytes == 0) {
+	if (bytes == 0)
+	{
 		snprintf(out, size, "PSRAM: none");
 		return;
 	}
 	int len = snprintf(out, size, "PSRAM: %u MiB, %u KiB free",
-	    (unsigned)(bytes >> 20), (unsigned)(coldmem_free() >> 10));
-	if (VEETEE_DEBUG_BUILD && len > 0 && (size_t)len < size) {
+					   (unsigned)(bytes >> 20), (unsigned)(coldmem_free() >> 10));
+	if (VEETEE_DEBUG_BUILD && len > 0 && (size_t)len < size)
+	{
 		uint32_t micros = 0;
 		size_t bad = coldmem_test(COLDMEM_TEST_BYTES, &micros);
 
 		if (bad == SIZE_MAX)
 			snprintf(out + len, size - (size_t)len,
-			    "; test: couldn't allocate");
+					 "; test: couldn't allocate");
 		else
 			snprintf(out + len, size - (size_t)len,
-			    "; test of %u MiB: %lu bad words, %lu ms",
-			    (unsigned)(COLDMEM_TEST_BYTES >> 20),
-			    (unsigned long)bad, (unsigned long)(micros / 1000));
+					 "; test of %u MiB: %lu bad words, %lu ms",
+					 (unsigned)(COLDMEM_TEST_BYTES >> 20),
+					 (unsigned long)bad, (unsigned long)(micros / 1000));
 		usbio_printf("[psram] %s: %s\r\n", when, out);
 	}
 }
@@ -917,26 +941,29 @@ describe_coldmem(const char *when, char *out, size_t size)
 static void
 describe_monitor(char *out, size_t size)
 {
-	if (monitor.version == 0) {
+	if (monitor.version == 0)
+	{
 		snprintf(out, size, "monitor: %s", monitor_state);
 		return;
 	}
 	int len = snprintf(out, size, "monitor: %s %s (%s)",
-	    monitor.vendor, monitor.name[0] != '\0' ? monitor.name : "?",
-	    monitor.hdmi ? "HDMI" : "DVI");
-	if (monitor.detailed_count > 0 && len > 0 && (size_t)len < size) {
+					   monitor.vendor, monitor.name[0] != '\0' ? monitor.name : "?",
+					   monitor.hdmi ? "HDMI" : "DVI");
+	if (monitor.detailed_count > 0 && len > 0 && (size_t)len < size)
+	{
 		const struct edid_timing *best = &monitor.detailed[0];
 		len += snprintf(out + len, size - (size_t)len,
-		    ", prefers %ux%u @ %u", best->h_active, best->v_active,
-		    edid_timing_refresh(best));
+						", prefers %ux%u @ %u", best->h_active, best->v_active,
+						edid_timing_refresh(best));
 	}
 	if (len > 0 && (size_t)len < size)
 		snprintf(out + len, size - (size_t)len, "; this mode: %s",
-		    edid_lists_mode(&monitor,
-		    video_mode(running_resolution)->width,
-		    video_mode(running_resolution)->height,
-		    video_mode(running_resolution)->refresh_hz) ?
-		    "listed" : "not listed");
+				 edid_lists_mode(&monitor,
+								 video_mode(running_resolution)->width,
+								 video_mode(running_resolution)->height,
+								 video_mode(running_resolution)->refresh_hz)
+					 ? "listed"
+					 : "not listed");
 }
 
 static void
@@ -952,8 +979,8 @@ boot_hello(void)
 	};
 	char text[128];
 	int len = snprintf(text, sizeof(text),
-	    "\r\nVeeTee 2350 boot: %s, last reset: %s\r\n", machine.name,
-	    board_reset_reason());
+					   "\r\nVeeTee 2350 boot: %s, last reset: %s\r\n", machine.name,
+					   board_reset_kind_to_string());
 
 	(void)serial_begin(0, &format);
 	serial_write((const uint8_t *)text, (size_t)len);
@@ -973,20 +1000,25 @@ feed_line(void)
 	if (video_in_gap())
 		feed_idle_passes++;
 
-	while (video_in_gap() || (backlog && busy < FEED_BUSY_MAX)) {
+	while (video_in_gap() || (backlog && busy < FEED_BUSY_MAX))
+	{
 		bool idle = video_in_gap();
 		size_t count = line_read(chunk, sizeof(chunk));
 
 		if (count == 0)
 			break;
 		show_bytes((const uint8_t *)chunk, count);
-		if (idle) {
+		if (idle)
+		{
 			feed_idle_bytes += count;
-			if (fed_frame != render.frame) {
+			if (fed_frame != render.frame)
+			{
 				fed_frame = render.frame;
 				feed_frames++;
 			}
-		} else {
+		}
+		else
+		{
 			feed_busy_bytes += count;
 			busy += count;
 		}
@@ -998,7 +1030,7 @@ static void
 apply_settings(void)
 {
 	const struct settings_size *size =
-	    &settings_sizes[settings.term_size % SIZE_COUNT];
+		&settings_sizes[settings.term_size % SIZE_COUNT];
 	struct term_options options = {
 		.max_rows = size->rows,
 		.max_cols = size->cols,
@@ -1016,10 +1048,10 @@ apply_settings(void)
 	options.sixel_bpp = settings.sixel != 0 ? settings.sixel : 8;
 	settings_colours(&options);
 	memcpy(options.answerback, settings.answerback,
-	    sizeof(options.answerback));
+		   sizeof(options.answerback));
 	options.status_mode = settings.status_line % STATUS_MODE_COUNT;
 	options.peek_seconds = settings_peek_seconds[settings.peek_time %
-	    SETTINGS_PEEK_TIMES];
+												 SETTINGS_PEEK_TIMES];
 	if (!term_configure(&term, settings_font(), &options))
 		panic("term: cannot apply settings (memory)");
 	printer_sd_enable(&term, settings.printer != 0);
@@ -1037,22 +1069,27 @@ load_settings(void)
 	struct settings stored;
 
 	flashcfg_read(&stored, sizeof(stored));
-	if (settings_valid(&stored)) {
+	if (settings_valid(&stored))
+	{
 		settings = stored;
 		snprintf(settings_origin, sizeof(settings_origin), "saved");
-	} else if (settings_upgrade(&settings, &stored)) {
+	}
+	else if (settings_upgrade(&settings, &stored))
+	{
 		snprintf(settings_origin, sizeof(settings_origin),
-		    "upgraded from v%u", stored.version);
-	} else {
+				 "upgraded from v%u", stored.version);
+	}
+	else
+	{
 		settings_defaults(&settings);
 		/* Say what was there, to tell "never saved" from "lost". */
 		if (stored.magic == SETTINGS_MAGIC)
 			snprintf(settings_origin, sizeof(settings_origin),
-			    "defaults (v%u record unreadable)",
-			    stored.version);
+					 "defaults (v%u record unreadable)",
+					 stored.version);
 		else
 			snprintf(settings_origin, sizeof(settings_origin),
-			    "defaults (none saved)");
+					 "defaults (none saved)");
 	}
 	/* An upgraded record isn't written back: SET-UP's Save does that. */
 }
@@ -1062,7 +1099,7 @@ load_settings(void)
  * 80x30 screen. The pool gets less when less is free (720p grids are
  * big); see lib/term/graphics.h.
  */
-#define GRAPHICS_BUDGET	(256u * 1024u)
+#define GRAPHICS_BUDGET (256u * 1024u)
 
 /* --- SET-UP ----------------------------------------------------------- */
 
@@ -1073,12 +1110,15 @@ show_storage_status(void)
 	struct storage_info info;
 	char text[40];
 
-	if (storage_mount() && storage_info(&info)) {
+	if (storage_mount() && storage_info(&info))
+	{
 		unsigned tenths = (unsigned)(info.bytes / 100000000u);
 		snprintf(text, sizeof(text), "SD: %u.%u GB %s", tenths / 10,
-		    tenths % 10, info.fat_type == 64 ? "exFAT" :
-		    info.fat_type == 32 ? "FAT32" : "FAT");
-	} else {
+				 tenths % 10, info.fat_type == 64 ? "exFAT" : info.fat_type == 32 ? "FAT32"
+																				  : "FAT");
+	}
+	else
+	{
 		snprintf(text, sizeof(text), "SD: %s", storage_error());
 	}
 	setup_storage(&setup, text);
@@ -1104,7 +1144,7 @@ end_splash(void)
 		return;
 	splash_up = false;
 	video_set_scanline(render_scanline, &render);
-	render.while_paused = video_poll;	/* render.h: no deadlock */
+	render.while_paused = video_poll; /* render.h: no deadlock */
 	render.live = true;
 }
 
@@ -1130,8 +1170,8 @@ end_splash(void)
  * remember what they last showed so a key that changed neither costs
  * nothing: a card read is tens of milliseconds.
  */
-#define SETUP_MIN_COLS	64
-#define SETUP_MIN_ROWS	22
+#define SETUP_MIN_COLS 64
+#define SETUP_MIN_ROWS 22
 
 static struct font preview_font;
 static bool preview_font_loaded;
@@ -1147,14 +1187,14 @@ setup_grid_in(const struct font *face)
 	unsigned cols = video_width() / face->width;
 	unsigned rows = video_height() / face->height;
 	struct cell blank = grid_make_cell(font_glyph_for(face, ' '), 0xffff,
-	    0, 0);
+									   0, 0);
 
 	if (cols > SETUP_COLS)
 		cols = SETUP_COLS;
 	if (rows > SETUP_ROWS)
 		rows = SETUP_ROWS;
 	if (cols < SETUP_MIN_COLS || rows < SETUP_MIN_ROWS ||
-	    !grid_init_in(&setup_grid, cols, rows, setup_cells, blank))
+		!grid_init_in(&setup_grid, cols, rows, setup_cells, blank))
 		return false;
 	setup_grid.cursor_visible = false;
 	setup_grid.border2 = grid_dup565(grid_rgb565(16, 40, 120));
@@ -1170,23 +1210,28 @@ preview_scheme(void)
 	char error[64];
 
 	if (scheme_previewed && previewed_scheme == work->scheme &&
-	    strcmp(previewed_scheme_file, work->scheme_file) == 0)
+		strcmp(previewed_scheme_file, work->scheme_file) == 0)
 		return;
 	scheme_previewed = true;
 	previewed_scheme = work->scheme;
 	snprintf(previewed_scheme_file, sizeof(previewed_scheme_file), "%s",
-	    work->scheme_file);
+			 work->scheme_file);
 
-	if (work->scheme_file[0] == '\0') {
+	if (work->scheme_file[0] == '\0')
+	{
 		/* A built-in scheme is two colours over xterm's sixteen. */
 		settings_scheme_rgb(work->scheme, colours.fg, colours.bg);
 		memcpy(colours.ansi, term.ansi_default, sizeof(colours.ansi));
-	} else if (card_scheme(work->scheme_file, &loaded, error,
-	    sizeof(error))) {
+	}
+	else if (card_scheme(work->scheme_file, &loaded, error,
+						 sizeof(error)))
+	{
 		memcpy(colours.ansi, loaded.ansi, sizeof(colours.ansi));
 		memcpy(colours.fg, loaded.fg, 3);
 		memcpy(colours.bg, loaded.bg, 3);
-	} else {
+	}
+	else
+	{
 		setup_set_preview(&setup, nullptr);
 		setup_message(&setup, error);
 		return;
@@ -1213,47 +1258,56 @@ preview_font_face(void)
 	 * freed, or while card_font reuses the slot its file was in.
 	 */
 	render_pause(&render);
-	if (preview_font_loaded) {
+	if (preview_font_loaded)
+	{
 		font_free(&preview_font);
 		preview_font_loaded = false;
 	}
 	if (source == nullptr &&
-	    strncmp(work->font, SETTINGS_CARD_PREFIX, prefix) == 0)
+		strncmp(work->font, SETTINGS_CARD_PREFIX, prefix) == 0)
 		source = card_font(work->font + prefix, term.font_source,
-		    error, sizeof(error));
-	if (source == nullptr) {
+						   error, sizeof(error));
+	if (source == nullptr)
+	{
 		trouble = error[0] != '\0' ? error : "No such font.";
-	} else if (source != term.font_source) {
+	}
+	else if (source != term.font_source)
+	{
 		if (font_load_psf2(&preview_font, source->data, source->len) !=
-		    FONT_OK) {
+			FONT_OK)
+		{
 			trouble = "No memory to preview this font.";
-		} else {
+		}
+		else
+		{
 			preview_font_loaded = true;
 			face = &preview_font;
 		}
 	}
-	if (!setup_grid_in(face)) {
+	if (!setup_grid_in(face))
+	{
 		/* Too big for SET-UP's 64x22: back to the terminal's. */
-		if (preview_font_loaded) {
+		if (preview_font_loaded)
+		{
 			font_free(&preview_font);
 			preview_font_loaded = false;
 		}
 		trouble = "Too big to show SET-UP in: not previewed.";
 		face = &term.font;
-		if (!setup_grid_in(face)) {
+		if (!setup_grid_in(face))
+		{
 			/* The terminal's own font is too big as well. SET-UP
 			 * opened in it all the same (enter_setup), in a grid
 			 * no bigger than the terminal's: do as it did. */
 			struct grid *screen = term.screen;
 
 			(void)grid_init_in(&setup_grid,
-			    screen->cols < SETUP_COLS ? screen->cols : SETUP_COLS,
-			    screen->rows < SETUP_ROWS ? screen->rows : SETUP_ROWS,
-			    setup_cells, grid_make_cell(term.space_glyph,
-			    0xffff, 0, 0));
+							   screen->cols < SETUP_COLS ? screen->cols : SETUP_COLS,
+							   screen->rows < SETUP_ROWS ? screen->rows : SETUP_ROWS,
+							   setup_cells, grid_make_cell(term.space_glyph, 0xffff, 0, 0));
 			setup_grid.cursor_visible = false;
 			setup_grid.border2 = grid_dup565(grid_rgb565(16, 40,
-			    120));
+														 120));
 		}
 	}
 	setup_rehome(&setup, &setup_grid, face);
@@ -1274,7 +1328,8 @@ setup_previews(void)
 static void
 end_previews(void)
 {
-	if (preview_font_loaded) {
+	if (preview_font_loaded)
+	{
 		font_free(&preview_font);
 		preview_font_loaded = false;
 	}
@@ -1284,7 +1339,7 @@ end_previews(void)
 static void
 enter_setup(void)
 {
-	end_splash();	/* SET-UP is never hidden behind it */
+	end_splash(); /* SET-UP is never hidden behind it */
 
 	struct grid *screen = term.screen;
 	struct cell blank = grid_make_cell(term.space_glyph, 0xffff, 0, 0);
@@ -1292,7 +1347,8 @@ enter_setup(void)
 	unsigned cols = screen->cols < SETUP_COLS ? screen->cols : SETUP_COLS;
 	unsigned rows = screen->rows < SETUP_ROWS ? screen->rows : SETUP_ROWS;
 
-	if (!grid_init_in(&setup_grid, cols, rows, setup_cells, blank)) {
+	if (!grid_init_in(&setup_grid, cols, rows, setup_cells, blank))
+	{
 		/* Can't happen (sizes are capped), but never silently. */
 		term_status_message(&term, "SET-UP won't open", now_ms());
 		return;
@@ -1300,12 +1356,12 @@ enter_setup(void)
 	setup_grid.cursor_visible = false;
 	setup_grid.border2 = grid_dup565(grid_rgb565(16, 40, 120));
 	setup_begin(&setup, &settings, &setup_grid, &term.font,
-	    running_resolution);
+				running_resolution);
 	setup_set_trial_modes(&setup, trial_modes());
 	setup_set_range_modes(&setup, range_modes());
 	setup_set_failed_modes(&setup, trial_failed_modes);
 	setup_set_ports(&setup, machine.serial[0].label,
-	    machine.serial[1].label);
+					machine.serial[1].label);
 	setup_set_monitor(&setup, monitor_words());
 	setup_set_edid(&setup, monitor.version != 0 ? &monitor : nullptr);
 	/*
@@ -1345,7 +1401,8 @@ leave_setup(bool apply)
 	render_pause(&render);
 	render_init(&render, &term.font, term.screen);
 	end_previews();
-	if (apply) {
+	if (apply)
+	{
 		settings = setup.work;
 		settings_seal(&settings);
 	}
@@ -1357,7 +1414,8 @@ leave_setup(bool apply)
 	 * the restart comes back in it. Leaving never saves by itself; it
 	 * used to, for a new mode, until that caught the user out.
 	 */
-	if (settings.resolution != running_resolution) {
+	if (settings.resolution != running_resolution)
+	{
 		/* On trial: flash kept the old mode (save_work). */
 		if (trial_modes() >> settings.resolution & 1u)
 			board_reboot_trying(settings.resolution);
@@ -1371,7 +1429,7 @@ leave_setup(bool apply)
 	 * setup_cells, so there's nothing of SET-UP's to free.)
 	 */
 	render_pause(&render);
-	card_release();		/* SET-UP's lists: memory for a card font */
+	card_release(); /* SET-UP's lists: memory for a card font */
 	apply_settings();
 	render_init(&render, &term.font, term.screen);
 	show_config_problems();
@@ -1384,21 +1442,23 @@ leave_setup(bool apply)
  * stored until the trial is confirmed, so the record keeps the mode
  * that is saved now.
  */
-static char save_coldmem[96];	/* debug builds: PSRAM after the last save */
+static char save_coldmem[96]; /* debug builds: PSRAM after the last save */
 
 static bool
 save_work(void)
 {
 	struct settings record = setup.work;
 
-	if (setup_mode_on_trial(&setup)) {
+	if (setup_mode_on_trial(&setup))
+	{
 		record.resolution = settings.resolution;
 		record.monitor_width = settings.monitor_width;
 		record.monitor_height = settings.monitor_height;
 	}
 	settings_seal(&record);
 	bool written = flashcfg_write(&record, sizeof(record));
-	if (VEETEE_DEBUG_BUILD) {
+	if (VEETEE_DEBUG_BUILD)
+	{
 		/*
 		 * Did the PSRAM come through the flash write? Logged, and
 		 * kept for SET-UP's message line: the log over the HID
@@ -1406,7 +1466,7 @@ save_work(void)
 		 * flash write, and a capture of the screen does not.
 		 */
 		describe_coldmem("after a save", save_coldmem,
-		    sizeof(save_coldmem));
+						 sizeof(save_coldmem));
 	}
 	return written;
 }
@@ -1416,7 +1476,8 @@ setup_act(enum setup_action action)
 {
 	struct settings stored;
 
-	switch (action) {
+	switch (action)
+	{
 	case SETUP_EXIT:
 		leave_setup(true);
 		break;
@@ -1424,27 +1485,33 @@ setup_act(enum setup_action action)
 		leave_setup(false);
 		break;
 	case SETUP_SAVE_EXIT:
-		if (!save_work()) {
+		if (!save_work())
+		{
 			setup_message(&setup, "Save FAILED.");
 			break;
 		}
 		leave_setup(true);
 		break;
 	case SETUP_SAVE:
-		if (save_work()) {
+		if (save_work())
+		{
 			setup_saved(&setup);
-			setup_message(&setup, VEETEE_DEBUG_BUILD ?
-			    save_coldmem : "Saved. Applied on exit.");
-		} else {
+			setup_message(&setup, VEETEE_DEBUG_BUILD ? save_coldmem : "Saved. Applied on exit.");
+		}
+		else
+		{
 			setup_message(&setup, "Save FAILED.");
 		}
 		break;
 	case SETUP_RECALL:
 		flashcfg_read(&stored, sizeof(stored));
-		if (settings_valid(&stored)) {
+		if (settings_valid(&stored))
+		{
 			setup.work = stored;
 			setup_message(&setup, "Recalled saved settings.");
-		} else {
+		}
+		else
+		{
 			setup_message(&setup, "Nothing saved yet.");
 		}
 		break;
@@ -1500,8 +1567,8 @@ setup_handle(const struct key_event *key)
  * screen (vi, less) there is no history to show and the keys go to the
  * host instead.
  */
-#define SCROLLBACK_BYTES	(3u * 1024u * 1024u)
-#define SCROLL_REFRESH_MS	250
+#define SCROLLBACK_BYTES (3u * 1024u * 1024u)
+#define SCROLL_REFRESH_MS 250
 /*
  * How long after the renderer is pointed away from the view its memory
  * is freed. Core 1 picks the grid up once per scanline (render.h), so a
@@ -1509,14 +1576,14 @@ setup_handle(const struct key_event *key)
  * mode. Freed under it, a recycled cell's glyph index could send the
  * glyph fetch anywhere. 50 ms is that with three orders to spare.
  */
-#define SCROLL_FREE_MS		50
+#define SCROLL_FREE_MS 50
 
-static struct grid scroll_grid;		/* the view; cells null: none */
-static bool	in_scroll;
-static unsigned	scroll_back;		/* lines back from the live screen */
-static uint32_t	scroll_pushed;		/* term_scrollback_pushed at draw */
-static uint32_t	scroll_drawn_ms;
-static uint32_t	scroll_closed_ms;
+static struct grid scroll_grid; /* the view; cells null: none */
+static bool in_scroll;
+static unsigned scroll_back;   /* lines back from the live screen */
+static uint32_t scroll_pushed; /* term_scrollback_pushed at draw */
+static uint32_t scroll_drawn_ms;
+static uint32_t scroll_closed_ms;
 
 static void
 scroll_close(void)
@@ -1548,10 +1615,11 @@ scroll_draw(unsigned back)
 	 */
 	if (VEETEE_DEBUG_BUILD)
 		usbio_printf("[scroll] %u back of %u, drawn in %lu us, "
-		    "heap %lu free\r\n", scroll_back,
-		    term_scrollback_lines(&term),
-		    (unsigned long)(time_us_32() - started),
-		    (unsigned long)board_free_heap());
+					 "heap %lu free\r\n",
+					 scroll_back,
+					 term_scrollback_lines(&term),
+					 (unsigned long)(time_us_32() - started),
+					 (unsigned long)board_free_heap());
 	return scroll_back != 0;
 }
 
@@ -1570,45 +1638,50 @@ scroll_to(unsigned back)
 {
 	char text[48];
 
-	if (back == 0) {
+	if (back == 0)
+	{
 		scroll_close();
 		return;
 	}
-	if (!in_scroll) {
+	if (!in_scroll)
+	{
 		struct grid *screen = term.screen;
 
-		if (term_scrollback_lines(&term) == 0) {
-			term_status_message(&term, coldmem_size() == 0 ?
-			    "No scrollback: no PSRAM" :
-			    "Scrollback: nothing yet", now_ms());
+		if (term_scrollback_lines(&term) == 0)
+		{
+			term_status_message(&term, coldmem_size() == 0 ? "No scrollback: no PSRAM" : "Scrollback: nothing yet", now_ms());
 			return;
 		}
 		/* A view left over from another size, not yet freed. */
 		if (scroll_grid.cells != nullptr &&
-		    (scroll_grid.cols != screen->cols ||
-		    scroll_grid.rows != screen->rows)) {
+			(scroll_grid.cols != screen->cols ||
+			 scroll_grid.rows != screen->rows))
+		{
 			if (now_ms() - scroll_closed_ms < SCROLL_FREE_MS)
 				return;
 			grid_free(&scroll_grid);
 		}
 		if (scroll_grid.cells == nullptr &&
-		    !grid_init(&scroll_grid, screen->cols, screen->rows,
-		    grid_make_cell(0, 0, 0, CELL_ERASED))) {
+			!grid_init(&scroll_grid, screen->cols, screen->rows,
+					   grid_make_cell(0, 0, 0, CELL_ERASED)))
+		{
 			term_status_message(&term,
-			    "Scrollback: no memory to show it", now_ms());
+								"Scrollback: no memory to show it", now_ms());
 			return;
 		}
 	}
-	if (!scroll_draw(back)) {
+	if (!scroll_draw(back))
+	{
 		scroll_close();
 		return;
 	}
-	if (!in_scroll) {
+	if (!in_scroll)
+	{
 		render_set_grid(&render, &scroll_grid);
 		in_scroll = true;
 	}
 	snprintf(text, sizeof(text), "Scrollback: %u of %u lines", scroll_back,
-	    term_scrollback_lines(&term));
+			 term_scrollback_lines(&term));
 	term_status_message(&term, text, now_ms());
 }
 
@@ -1622,17 +1695,26 @@ scroll_key(const struct key_event *key)
 	unsigned page = term.screen->rows > 1 ? term.screen->rows - 1u : 1u;
 	unsigned back = in_scroll ? scroll_anchored(scroll_back) : 0;
 	bool ours = key->mods == KEY_MOD_SHIFT && !splash_up &&
-	    (in_scroll || term.screen == &term.primary);
+				(in_scroll || term.screen == &term.primary);
 
-	if (ours && key->code == KEY_PAGE_UP) {
+	if (ours && key->code == KEY_PAGE_UP)
+	{
 		scroll_to(back > UINT32_MAX - page ? UINT32_MAX : back + page);
-	} else if (ours && key->code == KEY_PAGE_DOWN) {
+	}
+	else if (ours && key->code == KEY_PAGE_DOWN)
+	{
 		scroll_to(back > page ? back - page : 0);
-	} else if (ours && in_scroll && key->code == KEY_HOME) {
+	}
+	else if (ours && in_scroll && key->code == KEY_HOME)
+	{
 		scroll_to(UINT32_MAX);
-	} else if (ours && in_scroll && key->code == KEY_END) {
+	}
+	else if (ours && in_scroll && key->code == KEY_END)
+	{
 		scroll_to(0);
-	} else {
+	}
+	else
+	{
 		scroll_close();
 		return false;
 	}
@@ -1645,9 +1727,10 @@ scroll_tick(void)
 {
 	uint32_t now = now_ms();
 
-	if (!in_scroll) {
+	if (!in_scroll)
+	{
 		if (scroll_grid.cells != nullptr &&
-		    now - scroll_closed_ms >= SCROLL_FREE_MS)
+			now - scroll_closed_ms >= SCROLL_FREE_MS)
 			grid_free(&scroll_grid);
 		return;
 	}
@@ -1657,20 +1740,22 @@ scroll_tick(void)
 	 * points the renderer at a grid of its own, so that is the test,
 	 * and the view (perhaps the wrong size now) is just let go.
 	 */
-	if (render.grid != &scroll_grid) {
+	if (render.grid != &scroll_grid)
+	{
 		in_scroll = false;
 		scroll_closed_ms = now;
 		return;
 	}
 	unsigned back = scroll_anchored(scroll_back);
 	if (back == scroll_back && scroll_back >= scroll_grid.rows)
-		return;		/* all history, and nothing has arrived */
+		return; /* all history, and nothing has arrived */
 	/*
 	 * All history and still all held: the same text is `back` lines
 	 * away now, and nothing on screen changes.
 	 */
 	if (scroll_back >= scroll_grid.rows &&
-	    back <= term_scrollback_lines(&term)) {
+		back <= term_scrollback_lines(&term))
+	{
 		scroll_back = back;
 		scroll_pushed = term_scrollback_pushed(&term);
 		return;
@@ -1691,7 +1776,8 @@ forward_key(const struct key_event *key)
 	 * A USB keyboard's key (no raw bytes: hidkbd.h): the terminal is
 	 * the one that encodes it, by its modes, LNM included.
 	 */
-	if (key->raw_len == 0) {
+	if (key->raw_len == 0)
+	{
 		uint8_t bytes[KEYS_RAW_MAX];
 		size_t len = term_key_bytes(&term, key, bytes, sizeof(bytes));
 		term_send(&term, (const char *)bytes, len);
@@ -1701,7 +1787,8 @@ forward_key(const struct key_event *key)
 	}
 	/* LNM: Enter sends CR LF. Only a bare CR is translated. */
 	if (settings.newline_mode && key->code == KEY_ENTER &&
-	    key->raw_len == 1 && key->raw[0] == '\r') {
+		key->raw_len == 1 && key->raw[0] == '\r')
+	{
 		term_send(&term, "\r\n", 2);
 		if (settings.local_echo)
 			show_bytes((const uint8_t *)"\r\n", 2);
@@ -1725,18 +1812,20 @@ take_screenshot(void)
 	uint32_t start = now_ms();
 
 	bool saved = screenshot_save(&render, settings.screenshot_format, path,
-	    sizeof(path), error, sizeof(error));
+								 sizeof(path), error, sizeof(error));
 	/* Debug builds say so over the HID too: the only way to know on a
 	 * board with no picture (video_none.c), and handy in scripts. */
 	if (VEETEE_DEBUG_BUILD)
 		usbio_printf("[shot] %s %s (%lu ms)\r\n",
-		    saved ? "saved" : "failed:", saved ? path : error,
-		    (unsigned long)(now_ms() - start));
-	if (!saved) {
-		if (in_setup) {
+					 saved ? "saved" : "failed:", saved ? path : error,
+					 (unsigned long)(now_ms() - start));
+	if (!saved)
+	{
+		if (in_setup)
+		{
 			char text[96];
 			snprintf(text, sizeof(text), "Screenshot failed: %s",
-			    error);
+					 error);
 			setup_message(&setup, text);
 			return;
 		}
@@ -1744,16 +1833,20 @@ take_screenshot(void)
 		show_config_problems();
 		return;
 	}
-	if (in_setup) {
+	if (in_setup)
+	{
 		char text[64];
 		snprintf(text, sizeof(text), "Saved %s (%lu ms)", path,
-		    (unsigned long)(now_ms() - start));
+				 (unsigned long)(now_ms() - start));
 		setup_message(&setup, text);
-	} else {
+	}
+	else
+	{
 		char text[48];
 		snprintf(text, sizeof(text), "Saved %s", path);
 		term_status_message(&term, text, now_ms());
-		if (!bell_flashing) {
+		if (!bell_flashing)
+		{
 			term.screen->reverse_video = !term.reverse_video;
 			bell_flashing = true;
 			bell_until = make_timeout_time_ms(VISUAL_BELL_MS);
@@ -1764,9 +1857,10 @@ take_screenshot(void)
 /* --- the Tools menu and hotkeys (lib/setup/menu.h) -------------------- */
 
 /* The Tools menu and the file picker are never open together. */
-static union {
-	struct menu	 menu;
-	struct picker	 picker;
+static union
+{
+	struct menu menu;
+	struct picker picker;
 } ui;
 static bool in_menu, in_picker;
 static char picker_dir[PICKER_NAME] = "/capture";
@@ -1777,7 +1871,7 @@ close_menu(void)
 	render.overlay[RENDER_OVERLAY_MENU] = nullptr;
 	in_menu = false;
 	in_picker = false;
-	render_plan(&render);	/* gone now, not next frame: screenshots */
+	render_plan(&render); /* gone now, not next frame: screenshots */
 }
 
 static uint16_t
@@ -1793,9 +1887,10 @@ toggle_capture(void)
 {
 	char text[48];
 
-	if (settings.capture && capture_sd_name()[0] != '\0') {
+	if (settings.capture && capture_sd_name()[0] != '\0')
+	{
 		snprintf(text, sizeof(text), "Saved /capture/%s",
-		    capture_sd_name());
+				 capture_sd_name());
 		term_status_message(&term, text, now_ms());
 	}
 	settings.capture = !settings.capture;
@@ -1813,14 +1908,14 @@ check_capture(void)
 		return;
 	settings.capture = false;
 	snprintf(text, sizeof(text), "Capture stopped: %s",
-	    capture_sd_error());
+			 capture_sd_error());
 	term_status_message(&term, text, now_ms());
 	show_state();
 }
 
 static bool
 list_entry(const char *name, uint32_t size, bool is_dir,
-    const uint8_t *head, size_t head_len, void *ctx)
+		   const uint8_t *head, size_t head_len, void *ctx)
 {
 	(void)head;
 	(void)head_len;
@@ -1838,7 +1933,8 @@ open_picker(const char *dir)
 {
 	char text[64];
 
-	if (!storage_mount()) {
+	if (!storage_mount())
+	{
 		snprintf(text, sizeof(text), "Replay: %s", storage_error());
 		term_status_message(&term, text, now_ms());
 		return;
@@ -1847,11 +1943,11 @@ open_picker(const char *dir)
 		dir = "/";
 	snprintf(picker_dir, sizeof(picker_dir), "%s", dir);
 	picker_begin(&ui.picker, picker_dir,
-	    "Enter: play / open   Esc: close");
+				 "Enter: play / open   Esc: close");
 	(void)storage_list(picker_dir, 0, list_entry, &ui.picker);
 	picker_show(&ui.picker, &term.font, theme_rgb565(term.options.fg_rgb),
-	    theme_rgb565(term.options.bg_rgb), term.screen->cols,
-	    term.screen->rows);
+				theme_rgb565(term.options.bg_rgb), term.screen->cols,
+				term.screen->rows);
 	render.overlay[RENDER_OVERLAY_MENU] = &ui.picker.overlay;
 	in_picker = true;
 	render_plan(&render);
@@ -1864,7 +1960,8 @@ start_replay(const char *path)
 	char error[48], text[96];
 
 	if (!replay_sd_start(path, now_ms(), settings.replay_newlines,
-	    error, sizeof(error))) {
+						 error, sizeof(error)))
+	{
 		snprintf(text, sizeof(text), "Replay: %s", error);
 		term_status_message(&term, text, now_ms());
 		return;
@@ -1882,13 +1979,15 @@ picker_key_pressed(const struct key_event *key)
 
 	if (picked == PICKER_STAY)
 		return;
-	if (picked == PICKER_CLOSE) {
+	if (picked == PICKER_CLOSE)
+	{
 		close_menu();
 		return;
 	}
 	picker_path(&ui.picker, picked, path, sizeof(path));
-	if (picker_entry(&ui.picker, picked)->dir) {
-		open_picker(path);	/* into it, or up */
+	if (picker_entry(&ui.picker, picked)->dir)
+	{
+		open_picker(path); /* into it, or up */
 		return;
 	}
 	close_menu();
@@ -1922,8 +2021,8 @@ open_menu(void)
 	state[TOOL_CAPTURE] = settings.capture ? "on" : "off";
 	state[TOOL_REPLAY] = replay_sd_active() ? "playing" : nullptr;
 	menu_open(&ui.menu, &term.font, theme_rgb565(term.options.fg_rgb),
-	    theme_rgb565(term.options.bg_rgb), term.screen->cols,
-	    term.screen->rows, available, state, settings.hotkeys);
+			  theme_rgb565(term.options.bg_rgb), term.screen->cols,
+			  term.screen->rows, available, state, settings.hotkeys);
 	render.overlay[RENDER_OVERLAY_MENU] = &ui.menu.overlay;
 	in_menu = true;
 	render_plan(&render);
@@ -1940,7 +2039,8 @@ run_tool(enum tool tool)
 	static const char clear[] = "\x1b[H\x1b[2J";
 	static const char soft_reset[] = "\x1b[!p";
 
-	switch (tool) {
+	switch (tool)
+	{
 	case TOOL_MENU:
 		open_menu();
 		break;
@@ -1962,11 +2062,14 @@ run_tool(enum tool tool)
 		toggle_capture();
 		break;
 	case TOOL_REPLAY:
-		if (replay_sd_active()) {
+		if (replay_sd_active())
+		{
 			replay_sd_stop();
 			term_status_message(&term, "Replay stopped", now_ms());
 			show_state();
-		} else {
+		}
+		else
+		{
 			open_picker(picker_dir);
 		}
 		break;
@@ -1975,13 +2078,13 @@ run_tool(enum tool tool)
 		break;
 	case TOOL_SOFT_RESET:
 		term_feed(&term, (const uint8_t *)soft_reset,
-		    sizeof(soft_reset) - 1);
+				  sizeof(soft_reset) - 1);
 		break;
 	case TOOL_HARD_RESET:
 		term_reset(&term);
 		break;
 	default:
-		break;		/* not built yet */
+		break; /* not built yet */
 	}
 }
 
@@ -1998,46 +2101,69 @@ hotkey_tool(const struct key_event *key)
 static void
 handle_key(const struct key_event *key)
 {
-	if (VEETEE_DEBUG_BUILD) {
+	if (VEETEE_DEBUG_BUILD)
+	{
 		/* Where every key goes: the first thing to know when a key
 		 * "does nothing" (devlog 027). */
 		char name[24];
 		keys_name(key->code, key->byte, key->mods, name, sizeof(name));
-		usbio_printf("[key] %s -> %s\r\n", name, in_trial ?
-		    "mode trial" : in_config_error ? "config error" : in_setup ? "set-up" : in_menu ? "menu" : in_scroll ? "scrollback" :
-		    in_picker ? "picker" : hotkey_tool(key) >= 0 ? "hotkey" :
-		    replay_sd_active() ? "replay" : "host");
+		usbio_printf("[key] %s -> %s\r\n", name, in_trial ? "mode trial" : in_config_error	   ? "config error"
+																	   : in_setup			   ? "set-up"
+																	   : in_menu			   ? "menu"
+																	   : in_scroll			   ? "scrollback"
+																	   : in_picker			   ? "picker"
+																	   : hotkey_tool(key) >= 0 ? "hotkey"
+																	   : replay_sd_active()	   ? "replay"
+																							   : "host");
 	}
-	if (in_trial) {
+	if (in_trial)
+	{
 		/* Not during the splash: the question isn't on screen. */
 		if (!splash_up)
 			end_trial(key->code == KEY_ENTER);
-	} else if (in_config_error) {
+	}
+	else if (in_config_error)
+	{
 		dismiss_config_error();
-	} else if (in_setup) {
+	}
+	else if (in_setup)
+	{
 		setup_handle(key);
-	} else if (in_menu) {
+	}
+	else if (in_menu)
+	{
 		int picked = menu_key(&ui.menu, key);
 		if (picked == MENU_STAY)
 			return;
-		close_menu();		/* before the tool: not in screenshots */
+		close_menu(); /* before the tool: not in screenshots */
 		if (picked != MENU_CLOSE)
 			run_tool((enum tool)picked);
-	} else if (in_picker) {
+	}
+	else if (in_picker)
+	{
 		picker_key_pressed(key);
-	} else if (scroll_key(key)) {
+	}
+	else if (scroll_key(key))
+	{
 		/* Paged the scrollback; any other key has just closed it. */
-	} else {
+	}
+	else
+	{
 		int tool = hotkey_tool(key);
-		if (tool >= 0) {
+		if (tool >= 0)
+		{
 			run_tool((enum tool)tool);
-		} else if (replay_sd_active()) {
+		}
+		else if (replay_sd_active())
+		{
 			/* Keys are the replay's while it runs. */
 			if (!replay_sd_key(key))
 				term_status_message(&term, "Replay stopped",
-				    now_ms());
+									now_ms());
 			show_state();
-		} else {
+		}
+		else
+		{
 			forward_key(key);
 		}
 	}
@@ -2058,16 +2184,17 @@ poll_automation(void)
 	uint8_t report[AUTOMATION_REPORT_SIZE];
 	struct key_event events[AUTOMATION_REPORT_SIZE];
 
-	while (usbio_automation_read(report)) {
+	while (usbio_automation_read(report))
+	{
 		unsigned count = automation_report(&automation, report,
-		    sizeof(report), now_ms(), events, AUTOMATION_REPORT_SIZE);
+										   sizeof(report), now_ms(), events, AUTOMATION_REPORT_SIZE);
 		for (unsigned i = 0; i < count; i++)
 			handle_key(&events[i]);
 	}
 	unsigned count = automation_poll(&automation, now_ms(), events);
 	for (unsigned i = 0; i < count; i++)
 		handle_key(&events[i]);
-	usbio_poll();			/* debug text queued for the host */
+	usbio_poll(); /* debug text queued for the host */
 }
 #endif
 
@@ -2083,18 +2210,19 @@ line_held(void)
 #if VEETEE_DEBUG_BUILD
 	static bool was_held;
 
-	if (automation.hold_line != was_held) {
+	if (automation.hold_line != was_held)
+	{
 		struct serial_errors errors;
 
 		was_held = automation.hold_line;
 		serial_errors(&errors);
 		usbio_printf("[line] %s; %u waiting; errors: %lu framing, "
-		    "%lu parity, %lu overrun\r\n",
-		    was_held ? "held" : "released",
-		    line_on_uart ? (unsigned)serial_available() : 0u,
-		    (unsigned long)errors.framing,
-		    (unsigned long)errors.parity,
-		    (unsigned long)errors.overrun);
+					 "%lu parity, %lu overrun\r\n",
+					 was_held ? "held" : "released",
+					 line_on_uart ? (unsigned)serial_available() : 0u,
+					 (unsigned long)errors.framing,
+					 (unsigned long)errors.parity,
+					 (unsigned long)errors.overrun);
 	}
 	return was_held;
 #else
@@ -2119,7 +2247,7 @@ bootsel_down(bool fresh)
 
 	while (fresh && usbio_automation_read(report))
 		(void)automation_report(&automation, report, sizeof(report),
-		    now_ms(), dropped, AUTOMATION_REPORT_SIZE);
+								now_ms(), dropped, AUTOMATION_REPORT_SIZE);
 	down = down || automation.bootsel;
 #else
 	(void)fresh;
@@ -2139,14 +2267,15 @@ usb_keyboard_report(const uint8_t *report, size_t len, void *ctx)
 	uint8_t leds = hidkbd_leds(&usb_keyboard);
 
 	(void)ctx;
-	if (VEETEE_DEBUG_BUILD) {
+	if (VEETEE_DEBUG_BUILD)
+	{
 		usbio_printf("[hid] keyboard");
 		for (size_t i = 0; i < len; i++)
 			usbio_printf(" %02x", report[i]);
 		usbio_printf("\r\n");
 	}
 	unsigned count = hidkbd_report(&usb_keyboard, report, len, now_ms(),
-	    events, HIDKBD_KEYS);
+								   events, HIDKBD_KEYS);
 	for (unsigned i = 0; i < count; i++)
 		handle_key(&events[i]);
 	if (hidkbd_leds(&usb_keyboard) != leds)
@@ -2169,7 +2298,7 @@ usb_keyboard_event(const char *text, void *ctx)
 	static const uint8_t all_up[8];
 	struct key_event unused[HIDKBD_KEYS];
 	(void)hidkbd_report(&usb_keyboard, all_up, sizeof(all_up), now_ms(),
-	    unused, HIDKBD_KEYS);
+						unused, HIDKBD_KEYS);
 	term_status_message(&term, text, now_ms());
 }
 
@@ -2233,15 +2362,15 @@ ps2_keyboard_event(enum ps2link_event event)
 
 	if (event == PS2LINK_NOTHING)
 		return;
-	text = event == PS2LINK_ATTACHED ? "PS/2 keyboard attached" :
-	    "PS/2 keyboard removed";
+	text = event == PS2LINK_ATTACHED ? "PS/2 keyboard attached" : "PS/2 keyboard removed";
 	ps2kbd_init(&ps2_decoder);
 	(void)hidkbd_report(&ps2_keyboard, all_up, sizeof(all_up), now_ms(),
-	    unused, HIDKBD_KEYS);
-	if (VEETEE_DEBUG_BUILD) {
+						unused, HIDKBD_KEYS);
+	if (VEETEE_DEBUG_BUILD)
+	{
 		char state[128];
 		usbio_printf("[ps2] %s (%s)\r\n", text,
-		    ps2port_describe(&ps2_port, state, sizeof(state)));
+					 ps2port_describe(&ps2_port, state, sizeof(state)));
 	}
 	term_status_message(&term, text, now_ms());
 }
@@ -2256,7 +2385,8 @@ poll_ps2_keyboard(void)
 
 	if (!ps2port_running(&ps2_port))
 		return;
-	while (ps2port_read(&ps2_port, &byte)) {
+	while (ps2port_read(&ps2_port, &byte))
+	{
 		/* Not the Echo answers: one a second, for ever. */
 		if (VEETEE_DEBUG_BUILD && byte != PS2LINK_ECHO)
 			usbio_printf("[ps2] %02x\r\n", byte);
@@ -2264,7 +2394,7 @@ poll_ps2_keyboard(void)
 		if (!ps2kbd_byte(&ps2_decoder, byte, report))
 			continue;
 		unsigned count = hidkbd_report(&ps2_keyboard, report,
-		    sizeof(report), now_ms(), events, HIDKBD_KEYS);
+									   sizeof(report), now_ms(), events, HIDKBD_KEYS);
 		for (unsigned i = 0; i < count; i++)
 			handle_key(&events[i]);
 	}
@@ -2278,7 +2408,8 @@ poll_ps2_keyboard(void)
 	ps2_keyboard_event(ps2link_tick(&ps2_link, now_ms(), &send, &byte));
 	if (!send)
 		return;
-	if (!ps2port_send(&ps2_port, byte)) {
+	if (!ps2port_send(&ps2_port, byte))
+	{
 		/* The keyboard is talking: ask again next time round. */
 		ps2link_unsent(&ps2_link);
 		return;
@@ -2305,16 +2436,15 @@ factory_reset(void)
 	settings_seal(&defaults);
 	bool saved = flashcfg_write(&defaults, sizeof(defaults));
 	if (in_setup)
-		setup_message(&setup, saved ?
-		    "Factory defaults saved. Let go of BOOTSEL to restart." :
-		    "Factory reset FAILED to save. Let go of BOOTSEL.");
+		setup_message(&setup, saved ? "Factory defaults saved. Let go of BOOTSEL to restart." : "Factory reset FAILED to save. Let go of BOOTSEL.");
 	/*
 	 * Wait for the button to be let go. The bootrom reads BOOTSEL at
 	 * reset, and finding it held, would come up as a USB drive instead
 	 * of the VeeTee. Video carries on meanwhile (it's interrupts and
 	 * core 1); only the main loop waits, so feed the watchdog.
 	 */
-	while (bootsel_down(true)) {
+	while (bootsel_down(true))
+	{
 		board_watchdog_feed();
 		sleep_ms(BOOTSEL_POLL_MS);
 	}
@@ -2326,25 +2456,27 @@ static void
 poll_bootsel(void)
 {
 	static absolute_time_t next_poll;
-	static uint32_t shown_seconds;	/* countdown on screen, 0: none */
+	static uint32_t shown_seconds; /* countdown on screen, 0: none */
 	uint32_t left_ms;
 
 	if (!time_reached(next_poll) || !video_flash_safe())
 		return;
 	next_poll = make_timeout_time_ms(BOOTSEL_POLL_MS);
 	switch (button_sample(&bootsel, bootsel_down(false), now_ms(),
-	    &left_ms)) {
+						  &left_ms))
+	{
 	case BUTTON_TAP:
 		if (in_trial)
-			end_trial(false);	/* "any other key" */
+			end_trial(false); /* "any other key" */
 		else if (in_config_error)
 			dismiss_config_error();
 		else if (in_setup)
-			setup_act(setup_exit(&setup));	/* asks, if changed */
+			setup_act(setup_exit(&setup)); /* asks, if changed */
 		else
 			enter_setup();
 		break;
-	case BUTTON_HOLDING: {
+	case BUTTON_HOLDING:
+	{
 		/*
 		 * Show the countdown in SET-UP's message line, opening
 		 * SET-UP for it if need be. If that fails (no memory) the
@@ -2352,17 +2484,20 @@ poll_bootsel(void)
 		 */
 		if (in_trial)
 			end_trial(false);
-		if (!in_setup) {
+		if (!in_setup)
+		{
 			if (in_config_error)
 				dismiss_config_error();
 			enter_setup();
 			shown_seconds = 0;
 		}
 		uint32_t seconds = (left_ms + 999) / 1000;
-		if (in_setup && seconds != shown_seconds) {
+		if (in_setup && seconds != shown_seconds)
+		{
 			char text[64];
 			snprintf(text, sizeof(text), "Keep holding BOOTSEL: "
-			    "factory reset in %lu s", (unsigned long)seconds);
+										 "factory reset in %lu s",
+					 (unsigned long)seconds);
 			setup_message(&setup, text);
 			shown_seconds = seconds;
 		}
@@ -2375,7 +2510,7 @@ poll_bootsel(void)
 		break;
 	case BUTTON_FIRED:
 		factory_reset();
-		shown_seconds = 0;	/* only if the save failed */
+		shown_seconds = 0; /* only if the save failed */
 		break;
 	case BUTTON_NONE:
 		break;
@@ -2386,15 +2521,18 @@ poll_bootsel(void)
 static void
 poll_bell(void)
 {
-	if (term.bells != bells_seen) {
+	if (term.bells != bells_seen)
+	{
 		bells_seen = term.bells;
-		if (settings.visual_bell && !in_setup && !bell_flashing) {
+		if (settings.visual_bell && !in_setup && !bell_flashing)
+		{
 			term.screen->reverse_video = !term.reverse_video;
 			bell_flashing = true;
 			bell_until = make_timeout_time_ms(VISUAL_BELL_MS);
 		}
 	}
-	if (bell_flashing && time_reached(bell_until)) {
+	if (bell_flashing && time_reached(bell_until))
+	{
 		term.screen->reverse_video = term.reverse_video;
 		bell_flashing = false;
 	}
@@ -2412,46 +2550,53 @@ report_monitor(void)
 	static unsigned reports;
 
 	usbio_printf("[edid] %s: %s \"%s\" %04x, 1.%u, %u cm x %u cm, %s, "
-	    "%u ext, range %s %u-%u Hz %u-%u kHz max %u MHz, tmds max %u "
-	    "MHz%s\r\n", monitor_state, monitor.vendor, monitor.name,
-	    monitor.product, monitor.revision, monitor.width_cm,
-	    monitor.height_cm, monitor.hdmi ? "HDMI" : "DVI",
-	    monitor.extensions, monitor.has_range ? "yes" : "no",
-	    monitor.min_v_hz, monitor.max_v_hz, monitor.min_h_khz,
-	    monitor.max_h_khz, monitor.max_pixel_mhz, monitor.max_tmds_mhz,
-	    monitor.truncated ? ", lists truncated" : "");
+				 "%u ext, range %s %u-%u Hz %u-%u kHz max %u MHz, tmds max %u "
+				 "MHz%s\r\n",
+				 monitor_state, monitor.vendor, monitor.name,
+				 monitor.product, monitor.revision, monitor.width_cm,
+				 monitor.height_cm, monitor.hdmi ? "HDMI" : "DVI",
+				 monitor.extensions, monitor.has_range ? "yes" : "no",
+				 monitor.min_v_hz, monitor.max_v_hz, monitor.min_h_khz,
+				 monitor.max_h_khz, monitor.max_pixel_mhz, monitor.max_tmds_mhz,
+				 monitor.truncated ? ", lists truncated" : "");
 	/*
 	 * The rest a piece a second, ten seconds a lap: all of it at once
 	 * overflows the debug text queue (usbio.h) and arrives as none.
 	 */
 	unsigned step = reports++ % 10;
-	if (step == 0) {
-		for (unsigned i = 0; i < monitor.detailed_count; i++) {
+	if (step == 0)
+	{
+		for (unsigned i = 0; i < monitor.detailed_count; i++)
+		{
 			const struct edid_timing *timing =
-			    &monitor.detailed[i];
+				&monitor.detailed[i];
 			usbio_printf("[edid] timing %u: %lu kHz, h "
-			    "%u+%u+%u+%u %c, v %u+%u+%u+%u %c%s, %u Hz\r\n",
-			    i, (unsigned long)timing->pixel_khz,
-			    timing->h_active, timing->h_front,
-			    timing->h_sync, timing->h_back,
-			    timing->h_sync_positive ? '+' : '-',
-			    timing->v_active, timing->v_front,
-			    timing->v_sync, timing->v_back,
-			    timing->v_sync_positive ? '+' : '-',
-			    timing->interlaced ? " interlaced" : "",
-			    edid_timing_refresh(timing));
+						 "%u+%u+%u+%u %c, v %u+%u+%u+%u %c%s, %u Hz\r\n",
+						 i, (unsigned long)timing->pixel_khz,
+						 timing->h_active, timing->h_front,
+						 timing->h_sync, timing->h_back,
+						 timing->h_sync_positive ? '+' : '-',
+						 timing->v_active, timing->v_front,
+						 timing->v_sync, timing->v_back,
+						 timing->v_sync_positive ? '+' : '-',
+						 timing->interlaced ? " interlaced" : "",
+						 edid_timing_refresh(timing));
 		}
-	} else if (step == 1) {
+	}
+	else if (step == 1)
+	{
 		/* width x height @ Hz / enum edid_source */
 		usbio_printf("[edid] modes:");
 		for (unsigned i = 0; i < monitor.mode_count; i++)
 			usbio_printf(" %ux%u%s@%u/%u", monitor.modes[i].width,
-			    monitor.modes[i].height,
-			    monitor.modes[i].interlaced ? "i" : "",
-			    monitor.modes[i].refresh_hz,
-			    monitor.modes[i].source);
+						 monitor.modes[i].height,
+						 monitor.modes[i].interlaced ? "i" : "",
+						 monitor.modes[i].refresh_hz,
+						 monitor.modes[i].source);
 		usbio_printf("\r\n");
-	} else {
+	}
+	else
+	{
 		/* Steps 2-9: the two blocks, 32 bytes a line. */
 		unsigned line = step - 2, block = line / 4;
 		if (block >= monitor_raw_blocks)
@@ -2459,7 +2604,7 @@ report_monitor(void)
 		usbio_printf("[edid] raw %u.%u:", block, line % 4);
 		for (unsigned i = 0; i < 32; i++)
 			usbio_printf(" %02x",
-			    monitor_raw[block][line % 4 * 32 + i]);
+						 monitor_raw[block][line % 4 * 32 + i]);
 		usbio_printf("\r\n");
 	}
 }
@@ -2481,43 +2626,44 @@ report_stats(void)
 	uint32_t fault_pc, fault_lr;
 	if (board_last_fault(&fault_pc, &fault_lr))
 		usbio_printf("\r\n[fault] last boot: pc=0x%08lx lr=0x%08lx "
-		    "r0=0x%08lx r2=0x%08lx r5=0x%08lx",
-		    (unsigned long)fault_pc, (unsigned long)fault_lr,
-		    (unsigned long)watchdog_hw->scratch[5],
-		    (unsigned long)watchdog_hw->scratch[6],
-		    (unsigned long)watchdog_hw->scratch[7]);
+					 "r0=0x%08lx r2=0x%08lx r5=0x%08lx",
+					 (unsigned long)fault_pc, (unsigned long)fault_lr,
+					 (unsigned long)watchdog_hw->scratch[5],
+					 (unsigned long)watchdog_hw->scratch[6],
+					 (unsigned long)watchdog_hw->scratch[7]);
 	usbio_printf("\r\n[mem] term cells=%p/%p sixel cells=%u",
-	    (void *)term.primary.cells, (void *)term.alternate.cells,
-	    term.graphics.tiles);
+				 (void *)term.primary.cells, (void *)term.alternate.cells,
+				 term.graphics.tiles);
 	usbio_printf("\r\n[stats] frames=%lu encode avg=%lu max=%lu "
-	    "render avg=%lu max=%lu starved=%lu yields=%lu budget=%u\r\n",
-	    (unsigned long)stats.frames, (unsigned long)stats.avg_encode_cycles,
-	    (unsigned long)stats.max_encode_cycles,
-	    (unsigned long)stats.avg_render_cycles,
-	    (unsigned long)stats.max_render_cycles,
-	    (unsigned long)stats.starved, (unsigned long)stats.yields,
-	    video_line_budget());
+				 "render avg=%lu max=%lu starved=%lu yields=%lu budget=%u\r\n",
+				 (unsigned long)stats.frames, (unsigned long)stats.avg_encode_cycles,
+				 (unsigned long)stats.max_encode_cycles,
+				 (unsigned long)stats.avg_render_cycles,
+				 (unsigned long)stats.max_render_cycles,
+				 (unsigned long)stats.starved, (unsigned long)stats.yields,
+				 video_line_budget());
 	usbio_printf("[usb] keyboard port %s\r\n", usbhost_refresh());
-	if (machine.ps2.clk >= 0) {
+	if (machine.ps2.clk >= 0)
+	{
 		char text[128];
 		usbio_printf("[ps2] %s\r\n", ps2port_describe(&ps2_port,
-		    text, sizeof(text)));
+													  text, sizeof(text)));
 	}
 	report_monitor();
 	/* Host output this second: fed in the blanking gap (frames that
 	 * had some), fed mid-frame because of a backlog (devlog 031). */
 	static uint32_t seen_idle, seen_busy, seen_frames, seen_passes,
-	    seen_idle_passes;
+		seen_idle_passes;
 	usbio_printf("[blank] longest pause before line %lu, %lu cycles\r\n",
-	    (unsigned long)stats.gap_line, (unsigned long)stats.gap_cycles);
+				 (unsigned long)stats.gap_line, (unsigned long)stats.gap_cycles);
 	usbio_printf("[feed] gap=%lu bytes in %lu frames, mid-frame=%lu bytes, "
-	    "waiting=%u; loop passes=%lu, in the gap=%lu\r\n",
-	    (unsigned long)(feed_idle_bytes - seen_idle),
-	    (unsigned long)(feed_frames - seen_frames),
-	    (unsigned long)(feed_busy_bytes - seen_busy),
-	    (unsigned)line_available(),
-	    (unsigned long)(feed_passes - seen_passes),
-	    (unsigned long)(feed_idle_passes - seen_idle_passes));
+				 "waiting=%u; loop passes=%lu, in the gap=%lu\r\n",
+				 (unsigned long)(feed_idle_bytes - seen_idle),
+				 (unsigned long)(feed_frames - seen_frames),
+				 (unsigned long)(feed_busy_bytes - seen_busy),
+				 (unsigned)line_available(),
+				 (unsigned long)(feed_passes - seen_passes),
+				 (unsigned long)(feed_idle_passes - seen_idle_passes));
 	seen_idle = feed_idle_bytes;
 	seen_busy = feed_busy_bytes;
 	seen_frames = feed_frames;
@@ -2527,7 +2673,7 @@ report_stats(void)
 	/* Overlay composition (Tools menu, user lights), per composed line. */
 	/* Running totals (render.h): this second's share is the change. */
 	static uint32_t seen_lines, seen_cycles, seen_loop_lines,
-	    seen_loop_cycles;
+		seen_loop_cycles;
 	uint32_t lines = render.profile_compose_lines - seen_lines;
 	uint32_t cycles = render.profile_compose_cycles - seen_cycles;
 	uint32_t loop_lines = render.profile_loop_lines - seen_loop_lines;
@@ -2537,10 +2683,10 @@ report_stats(void)
 	seen_loop_lines = render.profile_loop_lines;
 	seen_loop_cycles = render.profile_loop_cycles;
 	usbio_printf("[profile] overlay lines=%lu compose avg=%lu cycles; "
-	    "column loop avg=%lu cycles over %lu lines\r\n",
-	    (unsigned long)lines, (unsigned long)(lines ? cycles / lines : 0),
-	    (unsigned long)(loop_lines ? loop_cycles / loop_lines : 0),
-	    (unsigned long)loop_lines);
+				 "column loop avg=%lu cycles over %lu lines\r\n",
+				 (unsigned long)lines, (unsigned long)(lines ? cycles / lines : 0),
+				 (unsigned long)(loop_lines ? loop_cycles / loop_lines : 0),
+				 (unsigned long)loop_lines);
 #endif
 #ifdef VEETEE_RENDER_EXPERIMENTS
 	/* render.c's loop variants, average cycles a run. */
@@ -2548,19 +2694,19 @@ report_stats(void)
 	uint32_t runs = render.experiment_runs - seen_runs;
 	seen_runs = render.experiment_runs;
 	usbio_printf("[experiments] runs=%lu", (unsigned long)runs);
-	for (unsigned i = 0; i < 6; i++) {
+	for (unsigned i = 0; i < 6; i++)
+	{
 		uint32_t total = render.experiment_cycles[i] - seen_exp[i];
 		seen_exp[i] = render.experiment_cycles[i];
 		usbio_printf(" %u:%lu", i,
-		    (unsigned long)(runs ? total / runs : 0));
+					 (unsigned long)(runs ? total / runs : 0));
 	}
 	usbio_printf("\r\n");
 #endif
 }
 #endif
 
-void
-app_init(void)
+void app_init(void)
 {
 	load_settings();
 #if VEETEE_DEBUG_BUILD
@@ -2576,8 +2722,8 @@ app_init(void)
 	 */
 	unsigned crashes = board_boot_begin();
 	board_stage(STAGE_INIT);
-	boot_hello();	/* bring-up builds only */
-	board_hang_catcher_start();	/* debug builds: board.h */
+	boot_hello();				/* bring-up builds only */
+	board_hang_catcher_start(); /* debug builds: board.h */
 	bool fell_back = crashes >= CRASHES_MAX;
 	if (fell_back)
 		settings_defaults(&settings);
@@ -2597,7 +2743,7 @@ app_init(void)
 	/* Interlace likewise, and only where the driver sends fields. */
 	videomode_offer_interlace(VEETEE_DEBUG_BUILD && video_can_interlace());
 	if (!video_mode_is_monitor(settings.resolution) &&
-	    !video_mode_offered(settings.resolution))
+		!video_mode_offered(settings.resolution))
 		settings_set_mode(&settings, VIDEO_MODE_640x480);
 	/*
 	 * A saved monitor mode: make its slot from the size saved with it.
@@ -2605,19 +2751,20 @@ app_init(void)
 	 * monitor that won't answer today still gets yesterday's mode.
 	 * (settings_valid saw to it that a timing exists.)
 	 */
-	if (video_mode_is_monitor(settings.resolution)) {
+	if (video_mode_is_monitor(settings.resolution))
+	{
 		if (video_mode_define(settings.resolution,
-		    settings.monitor_width, settings.monitor_height,
-		    settings.monitor_overclock != 0))
+							  settings.monitor_width, settings.monitor_height,
+							  settings.monitor_overclock != 0))
 			pinned_slot = settings.resolution;
 		else
 			settings_set_mode(&settings, VIDEO_MODE_640x480);
 	}
 	bool try_it = !fell_back && trying >= 0 &&
-	    video_mode_exists((unsigned)trying) &&
-	    (video_mode_is_monitor((unsigned)trying) ||
-	    video_mode_offered((unsigned)trying)) &&
-	    trying != settings.resolution;
+				  video_mode_exists((unsigned)trying) &&
+				  (video_mode_is_monitor((unsigned)trying) ||
+				   video_mode_offered((unsigned)trying)) &&
+				  trying != settings.resolution;
 	/*
 	 * A monitor mode on trial crossed the restart as a slot number
 	 * only. What is in that slot is the monitor's to say, so ask it
@@ -2625,13 +2772,15 @@ app_init(void)
 	 * pinned slot gives the table SET-UP chose from. If the slot comes
 	 * up empty (no answer this time), there is nothing to try.
 	 */
-	if (try_it && video_mode_is_monitor((unsigned)trying)) {
+	if (try_it && video_mode_is_monitor((unsigned)trying))
+	{
 		read_monitor();
 		try_it = video_mode((unsigned)trying)->width != 0;
 	}
 	if (!try_it && trying >= 0)
-		board_trial_over();	/* nothing is being tried after all */
-	if (try_it) {
+		board_trial_over(); /* nothing is being tried after all */
+	if (try_it)
+	{
 		in_trial = true;
 		trial_previous = settings.resolution;
 		/* Size too: Enter writes `settings` as they stand. */
@@ -2649,8 +2798,7 @@ app_init(void)
 	 * first picture, and its Configuration Error has a screen to go on.
 	 */
 	const struct font_builtin *boot_font = font_builtin_find(settings.font);
-	if (!term_init(&term, boot_font != nullptr ? boot_font :
-	    &font_builtins[0], &render, send_to_host, nullptr))
+	if (!term_init(&term, boot_font != nullptr ? boot_font : &font_builtins[0], &render, send_to_host, nullptr))
 		panic("term: cannot start (font or memory)");
 	/*
 	 * The first picture is the splash; render.live stays false until it
@@ -2658,7 +2806,7 @@ app_init(void)
 	 */
 	splash_layout(&splash, mode->width, mode->height);
 	splash_up = true;
-	board_led(true);	/* lit through boot: app_poll takes it over */
+	board_led(true); /* lit through boot: app_poll takes it over */
 	/*
 	 * An overclocked mode on trial: the clock change is where a chip
 	 * that can't do it stops, so the short watchdog goes on first, and
@@ -2669,7 +2817,8 @@ app_init(void)
 	if (trial_alert)
 		board_watchdog_alert(true);
 	video_init(running_resolution, splash_scanline, &splash);
-	if (trial_alert) {
+	if (trial_alert)
+	{
 		if (!trial_selftest())
 			board_trial_fail(BOARD_TRIAL_SELFTEST);
 		board_watchdog_alert(false);
@@ -2688,7 +2837,7 @@ app_init(void)
 	 * nullptr and the terminal simply keeps nothing.
 	 */
 	term_set_scrollback(&term, coldmem_alloc(SCROLLBACK_BYTES),
-	    SCROLLBACK_BYTES);
+						SCROLLBACK_BYTES);
 	/*
 	 * After video_init, whose DMA channels and PIO 0 it must not take.
 	 * Once it runs, its frame timer is the one interrupt the renderer
@@ -2706,29 +2855,58 @@ app_init(void)
 	 * without), not at the first SET-UP, screenshot or capture.
 	 */
 	(void)storage_mount();
-	apply_settings();	/* may read the card */
+	apply_settings(); /* may read the card */
 
 	static const char banner[] =
-	    "\x1b[1mVeeTee 2350\x1b[0m ready. Ctrl+F3: Tools. BOOTSEL: "
-	    "SET-UP (hold 5 s: factory reset)\r\n";
+		"\x1b[1mVeeTee 2350\x1b[0m ready. Ctrl+F3: Tools. BOOTSEL: "
+		"SET-UP (hold 5 s: factory reset)\r\n";
 	term_feed(&term, (const uint8_t *)banner, sizeof(banner) - 1);
 	char detail[320];
 	char line[32];
 	settings_line_summary(&settings, line, sizeof(line));
+#if VEETEE_DEBUG_BUILD
+	// Debug builds show a more detailed banner with reset reason and settings
+
+	enum board_reset_kind reset_kind = board_reset_reason();
 	int len = snprintf(detail, sizeof(detail), "%s\r\n%s, %s, %ux%u, "
-	    "sixel %u cells\r\nsettings: %s; line: %s; USB keyboard port: "
-	    "%s\r\nlast reset: %s%s\r\n",
-	    machine.name, mode->name, term.font_source->name, term.screen->cols,
-	    term.screen->rows, term.graphics.tiles, settings_origin, line,
-	    usbhost_describe(), board_reset_reason(),
-	    strcmp(board_reset_reason(), "brown-out") == 0 ?
-	    "  (the supply dipped: a USB device plugged in?)" : "");
-	term_feed(&term, (const uint8_t *)detail, (size_t)len);
-	/* Only where there is a socket; "off" is PIO 0 having had no room. */
-	if (machine.ps2.clk >= 0) {
+											   "sixel %u cells\r\nsettings: %s; line: %s; USB keyboard port: "
+											   "%s\r\nlast reset: %s%s\r\n",
+					   machine.name, mode->name, term.font_source->name, term.screen->cols,
+					   term.screen->rows, term.graphics.tiles, settings_origin, line,
+					   usbhost_describe(), board_reset_kind_to_string(reset_kind),
+					   reset_kind == BOARD_RESET_BROWN_OUT ? "  (the supply dipped: a USB device plugged in?)" : "");
+
+#else
+	int len = snprintf(detail, sizeof(detail),
+					  "hw: %s; video %s / %ux%u "
+					  "(%d sixel tiles),\r\nConfiguration: %s\r\n",
+					   machine.name, mode->name, term.screen->cols, term.screen->rows,
+					   term.graphics.tiles, line);
+	// If we browned-out, show a warning to the user
+	switch (board_reset_reason())
+	{
+	case BOARD_RESET_BROWN_OUT:
+		config_problem("Warning", "The supply dipped: a USB device plugged in?");
+		break;
+	case BOARD_RESET_WATCHDOG:
+		config_problem("Warning", "The watchdog triggered a reset");
+		break;
+	case BOARD_RESET_UNKNOWN:
+		config_problem("Warning", "The reset reason is unknown");
+		break;
+	default:
+		term_feed(&term, (const uint8_t *)detail, (size_t)len);
+	}
+#endif
+	if (VEETEE_DEBUG_BUILD)
+	{
+
+/* Only where there is a socket; "off" is PIO 0 having had no room. */
+	if (machine.ps2.clk >= 0)
+	{
 		len = snprintf(detail, sizeof(detail),
-		    "PS/2 keyboard port: %s\r\n",
-		    ps2port_running(&ps2_port) ? "on" : "off: no PIO free");
+					   "PS/2 keyboard port: %s\r\n",
+					   ps2port_running(&ps2_port) ? "on" : "off: no PIO free");
 		term_feed(&term, (const uint8_t *)detail, (size_t)len);
 	}
 	describe_monitor(detail, sizeof(detail));
@@ -2737,25 +2915,25 @@ app_init(void)
 	describe_coldmem("boot", detail, sizeof(detail));
 	term_feed(&term, (const uint8_t *)detail, strlen(detail));
 	term_feed(&term, (const uint8_t *)"\r\n", 2);
-	if (VEETEE_DEBUG_BUILD) {
-		static const char debug[] = "\x1b[1mdebug build:\x1b[22m"
-		    VEETEE_DEBUG_FEATURES "\r\n";
+		static const char debug[] = "\x1b[1mdebug build:\x1b[22m" VEETEE_DEBUG_FEATURES "\r\n";
 		term_feed(&term, (const uint8_t *)debug, sizeof(debug) - 1);
 	}
 #ifdef VEETEE_FLASH_PROBE
 	extern struct board_flash_probe video_flash_probe_result;
 	const struct board_flash_probe *probe = &video_flash_probe_result;
 	len = snprintf(detail, sizeof(detail), "flash probe @%lu MHz: div %u "
-	    "rxdelay ok mask 0x%02x, div %u mask 0x%02x\r\n",
-	    (unsigned long)(probe->sys_hz / 1000000), probe->divider,
-	    probe->pass[0], probe->divider + 1, probe->pass[1]);
+										   "rxdelay ok mask 0x%02x, div %u mask 0x%02x\r\n",
+				   (unsigned long)(probe->sys_hz / 1000000), probe->divider,
+				   probe->pass[0], probe->divider + 1, probe->pass[1]);
 	term_feed(&term, (const uint8_t *)detail, (size_t)len);
 #endif
 	char crash[128];
 	describe_crash(crash, sizeof(crash));
-	if (crash[0] != '\0') {
+	if (crash[0] != '\0')
+	{
 		len = snprintf(detail, sizeof(detail), "\x1b[1;31mLast boot "
-		    "crashed: %s\x1b[0m\r\n", crash);
+											   "crashed: %s\x1b[0m\r\n",
+					   crash);
 		term_feed(&term, (const uint8_t *)detail, (size_t)len);
 		line_write(detail, (size_t)len);
 	}
@@ -2763,20 +2941,24 @@ app_init(void)
 	int trial_failed = board_boot_trial_failed(&trial_end);
 	if (trial_failed >= 0)
 		trial_failed_notice((unsigned)trial_failed, trial_end, crash);
-	if (fell_back) {
+	if (fell_back)
+	{
 		config_problem("Startup", "the last boots crashed or hung "
-		    "repeatedly: running on factory defaults");
+								  "repeatedly: running on factory defaults");
 		/* The banner above is about to be cleared: say it here too. */
 		if (crash[0] != '\0')
 			config_problem("Last crash", crash);
 	}
-	if (in_trial) {
+	if (in_trial)
+	{
 		/* The question first; problems wait their turn (end_trial). */
 		if (trial_alert)
 			board_watchdog_alert(true);
 		trial_until = now_ms() + SPLASH_MS + TRIAL_MS;
 		show_trial();
-	} else {
+	}
+	else
+	{
 		show_config_problems();
 	}
 }
@@ -2795,7 +2977,7 @@ update_meter(void)
 	struct video_stats stats;
 
 	meter->on = settings.profiler_bar == PROFILER_ON ||
-	    (settings.profiler_bar == PROFILER_DEBUG && VEETEE_DEBUG_BUILD);
+				(settings.profiler_bar == PROFILER_DEBUG && VEETEE_DEBUG_BUILD);
 	if (!meter->on || render.frame == last_frame)
 		return;
 	last_frame = render.frame;
@@ -2815,7 +2997,7 @@ update_meter(void)
 		.segment = {
 			{(uint16_t)compose, grid_rgb565(240, 200, 0)},
 			{(uint16_t)(stats.avg_render_cycles - compose),
-			    grid_rgb565(40, 200, 80)},
+			 grid_rgb565(40, 200, 80)},
 		},
 	};
 	meter->bar[1] = (struct render_meter_bar){
@@ -2823,13 +3005,12 @@ update_meter(void)
 		.count = 1,
 		.segment = {
 			{(uint16_t)stats.avg_encode_cycles,
-			    grid_rgb565(60, 120, 255)},
+			 grid_rgb565(60, 120, 255)},
 		},
 	};
 }
 
-void
-app_poll(void)
+void app_poll(void)
 {
 	static bool boot_marked_ok;
 
@@ -2847,26 +3028,28 @@ app_poll(void)
 	update_meter();
 	/* The status line and lights, once a frame (lib/term/status.h). */
 	static uint32_t status_frame;
-	if (render.frame != status_frame) {
+	if (render.frame != status_frame)
+	{
 		status_frame = render.frame;
 		board_stage(STAGE_STATUS);
-		show_state();	/* the capture's file name appears late */
+		show_state(); /* the capture's file name appears late */
 		term_status_poll(&term, now_ms(), !in_setup);
 		/* The frame plan (render.h): after the lights overlay above. */
 		render_plan(&render);
 	}
 #ifdef VEETEE_FLASH_PROBE
 	static absolute_time_t next_probe_report;
-	if (time_reached(next_probe_report)) {
+	if (time_reached(next_probe_report))
+	{
 		extern struct board_flash_probe video_flash_probe_result;
 		extern uint32_t board_boot_qmi_timing;
 		const struct board_flash_probe *p = &video_flash_probe_result;
 		next_probe_report = make_timeout_time_ms(1000);
 		usbio_printf("[probe] %lu MHz boot_timing=0x%08lx div%u mask=0x%02x "
-		    "div%u mask=0x%02x took %lu us\r\n",
-		    (unsigned long)(p->sys_hz / 1000000),
-		    (unsigned long)board_boot_qmi_timing, p->divider, p->pass[0],
-		    p->divider + 1, p->pass[1], (unsigned long)p->probe_us);
+					 "div%u mask=0x%02x took %lu us\r\n",
+					 (unsigned long)(p->sys_hz / 1000000),
+					 (unsigned long)board_boot_qmi_timing, p->divider, p->pass[0],
+					 p->divider + 1, p->pass[1], (unsigned long)p->probe_us);
 	}
 #endif
 	/*
@@ -2877,11 +3060,12 @@ app_poll(void)
 	 * the port was at that moment: usually "no device".)
 	 */
 	if (splash_up && (int32_t)(now_ms() - splash_until) >= 0 &&
-	    (!usbhost_settling() ||
-	    (int32_t)(now_ms() - splash_until) >= SPLASH_GRACE_MS))
+		(!usbhost_settling() ||
+		 (int32_t)(now_ms() - splash_until) >= SPLASH_GRACE_MS))
 		end_splash();
 	scroll_tick();
-	if (!boot_marked_ok && now_ms() > BOOT_HEALTHY_MS) {
+	if (!boot_marked_ok && now_ms() > BOOT_HEALTHY_MS)
+	{
 		board_boot_ok();
 		boot_marked_ok = true;
 	}
@@ -2889,12 +3073,13 @@ app_poll(void)
 	 * while a replay has the screen (it stays in the USB buffers). */
 	board_stage(STAGE_FEED_LINE);
 	if (!in_config_error && !in_trial && !replay_sd_active() &&
-	    !line_held())
+		!line_held())
 		feed_line();
 	poll_trial();
 	/* On the UART, what a program sends the idle CDC port goes
 	 * nowhere: drain it rather than let it back up into the host. */
-	if (line_on_uart) {
+	if (line_on_uart)
+	{
 		char discard[64];
 		while (usbio_read(USBIO_LINE, discard, sizeof(discard)) > 0)
 			;
@@ -2902,7 +3087,8 @@ app_poll(void)
 
 	board_stage(STAGE_REPLAY);
 	if (replay_sd_active() && !in_config_error &&
-	    !replay_sd_poll(now_ms(), replay_sink, nullptr)) {
+		!replay_sd_poll(now_ms(), replay_sink, nullptr))
+	{
 		term_status_message(&term, "Replay finished", now_ms());
 		show_state();
 	}

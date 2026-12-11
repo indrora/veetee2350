@@ -513,7 +513,29 @@ board_free_heap(void)
 	return (size_t)(&__StackLimit - &__bss_end__) - info.uordblks;
 }
 
-const char *
+const char *board_reset_kind_strings[] = {
+	"none",
+	"unknown",
+	"power-on",
+	"brown-out",
+	"RUN pin",
+	"watchdog",
+	"debugger",
+	"glitch detector",
+	"software"
+};
+
+
+inline const char *board_reset_kind_to_string(enum board_reset_kind kind) {
+	if (kind < 0 || kind >= sizeof(board_reset_kind_strings) / sizeof(board_reset_kind_strings[0])) {
+		return board_reset_kind_strings[BOARD_RESET_UNKNOWN];
+	}
+	return board_reset_kind_strings[kind];
+}
+
+
+
+enum board_reset_kind
 board_reset_reason(void)
 {
 	/*
@@ -524,25 +546,25 @@ board_reset_reason(void)
 	uint32_t why = powman_hw->chip_reset;
 
 	if (why & POWMAN_CHIP_RESET_HAD_POR_BITS)
-		return "power-on";
+		return BOARD_RESET_POWER_ON;
 	if (why & POWMAN_CHIP_RESET_HAD_BOR_BITS)
-		return "brown-out";
+		return BOARD_RESET_BROWN_OUT;
 	if (why & POWMAN_CHIP_RESET_HAD_RUN_LOW_BITS)
-		return "RUN pin";
+		return BOARD_RESET_RUN_PIN;
 	if (why & (POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_PSM_BITS |
 	    POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_SWCORE_BITS |
 	    POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_POWMAN_BITS |
 	    POWMAN_CHIP_RESET_HAD_WATCHDOG_RESET_POWMAN_ASYNC_BITS))
-		return "watchdog";
+		return BOARD_RESET_WATCHDOG;
 	if (why & (POWMAN_CHIP_RESET_HAD_DP_RESET_REQ_BITS |
 	    POWMAN_CHIP_RESET_HAD_RESCUE_BITS))
-		return "debugger";
+		return BOARD_RESET_DEBUGGER;
 	if (why & POWMAN_CHIP_RESET_HAD_GLITCH_DETECT_BITS)
-		return "glitch detector";
+		return BOARD_RESET_GLITCH_DETECTOR;
 	if (why & (POWMAN_CHIP_RESET_HAD_HZD_SYS_RESET_REQ_BITS |
 	    POWMAN_CHIP_RESET_HAD_SWCORE_PD_BITS))
-		return "software";
-	return "unknown";
+		return BOARD_RESET_SOFTWARE;
+	return BOARD_RESET_UNKNOWN;
 }
 
 /* The activity light (board.h): lit now, and when it may go out. */
