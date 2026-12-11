@@ -2085,16 +2085,9 @@ static uint32_t about_starved;
  * tools/fonts.toml for the fonts).
  */
 static const char about_credits[] =
-	"VeeTee 2350: a terminal on an RP2350, by Morgan Gangwere."
-	"   ***   "
-	"Standing on: libvterm (Paul Evans), PicoDVI (Luke Wren), "
-	"Pico-PIO-USB (sekigon-gonnoc), arduino-pico (Earle F. Philhower "
-	"III), TinyUSB, SdFat (Bill Greiman)."
-	"   ***   "
-	"Fonts: The Ultimate Oldschool PC Font Pack (VileR), Not Jam Mono "
-	"(Not Jam), Arbata Compact (Olga Yakovleva)."
-	"   ***   "
-	"Your session is parked in PSRAM. Any key brings it back.";
+	"VeeTee 2350 by indrora *** "
+	"Built with libvterm, PicoDVI, Pico-PIO-USB, arduino-pico, TinyUSB, SdFat, and fonts from The Ultimate Oldschool PC Font Pack, Not Jam Mono, Arbata Compact. *** "
+	"This software is open source (MIT + others)";
 
 /* The plain About: a box over the terminal, which carries on under it. */
 static void
@@ -2165,11 +2158,12 @@ open_about(void)
 		return;
 	end_splash();
 	scroll_close();
-	snprintf(about_facts[0], ABOUT_FACT_MAX, "VeeTee 2350");
-	snprintf(about_facts[1], ABOUT_FACT_MAX, "%s build %s",
+	snprintf(about_facts[0], ABOUT_FACT_MAX, "VeeTee 2350 by @indrora");
+	snprintf(about_facts[1], ABOUT_FACT_MAX, "%s", VEETEE_REPO);
+	snprintf(about_facts[2], ABOUT_FACT_MAX, "%s build %s",
 			 VEETEE_BUILD_KIND, build_id);
-	snprintf(about_facts[2], ABOUT_FACT_MAX, "%s", machine.name);
-	snprintf(about_facts[3], ABOUT_FACT_MAX, "%s", VEETEE_REPO);
+	//snprintf(about_facts[2], ABOUT_FACT_MAX, "%s", machine.name);
+	snprintf(about_facts[3], ABOUT_FACT_MAX, " built %s", __DATE__ " " __TIME__);
 	in_about = true;
 	if (coldmem_size() == 0)
 	{
