@@ -43,6 +43,15 @@ struct storage_info {
 };
 
 /*
+ * Whether this build has a card driver at all. False only in the "NDB"
+ * variants (-DVEETEE_NO_STORAGE, src/storage_none.c), where every call
+ * below fails as it would with an empty slot. For menus: a tool that
+ * can never work shouldn't be offered. Constant for the life of the
+ * firmware.
+ */
+bool	storage_present(void);
+
+/*
  * Mount the card if it isn't already (cheap when it is). Returns false
  * with no card, an unreadable card, or no FAT/exFAT volume; see
  * storage_error(). After a card is pulled, calls fail and the next

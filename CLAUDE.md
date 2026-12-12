@@ -7,6 +7,10 @@
   console` (the RP2350 Pi Console, "hw2"). Host tests: `pio test -e
   native`. Two boards, one tree: `docs/plan-board-split.md`. Pins and
   PIO blocks live in `lib/hal/machine_<board>.c`, never in a driver.
+- "NDB" builds (`pizero-ndb`, `console-ndb`, `-DVEETEE_NO_STORAGE`):
+  no SD driver, built-in fonts and schemes only. `src/storage_none.c`
+  stands in for `storage_sd.cpp`; ask `storage_present()`, don't
+  `#ifdef` the card's users.
 - Hardware, hw2: DVI on HSTX, GPIO 12-19 (`lib/hal/video_hstx.c`;
   640x480, 800x600, 960x540 @ 60 and 1024x768 @ 40/30 seen locking, devlog 042); USB host on GPIO 32/33 (PIO-USB patch 7). Two UARTs: SET-UP's Port "TTL" is UART1 on the 3-pin header (GPIO 20/21), "RS-232" is UART0 on the RJ45 (GPIO 28-31, RTS/CTS proven). The monitor's EDID is read at boot (`lib/hal/ddc.c`, parsed by `lib/edid`) and decides which video modes SET-UP takes on trial (devlog 038: one boot, Enter keeps, else the old mode). If `pio run -t upload` can't find the board, do the 1200-baud touch and `picotool load -x` by hand. `console-debug`
   for the automation HID, `console-stats` for numbers,

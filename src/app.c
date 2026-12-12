@@ -663,7 +663,13 @@ settings_font(void)
 			return builtin;
 		snprintf(what, sizeof(what), "Font /fonts/%.32s.psf",
 				 settings.font + prefix);
-		config_problem(what, error);
+		/*
+		 * A build without the card driver (NDB) reading a record
+		 * saved by one with it: not a problem to stop the boot
+		 * for, just the default font.
+		 */
+		if (storage_present())
+			config_problem(what, error);
 	}
 	else
 	{
@@ -694,7 +700,8 @@ settings_colours(struct term_options *options)
 		}
 		snprintf(what, sizeof(what), "Colour scheme /schemes/%s.yaml",
 				 settings.scheme_file);
-		config_problem(what, error);
+		if (storage_present()) /* as for the font, above */
+			config_problem(what, error);
 		settings.scheme_file[0] = '\0';
 		settings.scheme = SCHEME_XTERM;
 	}
@@ -2318,21 +2325,26 @@ open_menu(void)
 {
 	bool available[TOOL_COUNT] = {false};
 	const char *state[TOOL_COUNT] = {nullptr};
+	/* False in the NDB builds: the card's tools are never offered. */
+	bool card = storage_present();
 
 	available[TOOL_SETUP] = true;
-	available[TOOL_SCREENSHOT] = true;
-	available[TOOL_PRINT_SCREEN] = settings.printer;
-	available[TOOL_PRINTER] = true;
-	available[TOOL_CAPTURE] = true;
-	available[TOOL_REPLAY] = true;
+	available[TOOL_SCREENSHOT] = card;
+	available[TOOL_PRINT_SCREEN] = card && settings.printer;
+	available[TOOL_PRINTER] = card;
+	available[TOOL_CAPTURE] = card;
+	available[TOOL_REPLAY] = card;
 	available[TOOL_CLEAR] = true;
 	available[TOOL_SOFT_RESET] = true;
 	available[TOOL_HARD_RESET] = true;
 	/* Not over a replay: it feeds the terminal, which About parks. */
 	available[TOOL_ABOUT] = !replay_sd_active();
 	/* File transfers join when they're built. */
-	state[TOOL_PRINTER] = settings.printer ? "on" : "off";
-	state[TOOL_CAPTURE] = settings.capture ? "on" : "off";
+	if (card)
+	{
+		state[TOOL_PRINTER] = settings.printer ? "on" : "off";
+		state[TOOL_CAPTURE] = settings.capture ? "on" : "off";
+	}
 	state[TOOL_REPLAY] = replay_sd_active() ? "playing" : nullptr;
 	menu_open(&ui.menu, &term.font, theme_rgb565(term.options.fg_rgb),
 			  theme_rgb565(term.options.bg_rgb), term.screen->cols,
@@ -2342,10 +2354,35 @@ open_menu(void)
 	render_plan(&render);
 }
 
+/* Whether `tool` reads or writes the SD card (lib/hal/storage.h). */
+static bool
+tool_needs_card(enum tool tool)
+{
+	switch (tool)
+	{
+	case TOOL_SCREENSHOT:
+	case TOOL_PRINT_SCREEN:
+	case TOOL_PRINTER:
+	case TOOL_CAPTURE:
+	case TOOL_REPLAY:
+	case TOOL_SEND:
+	case TOOL_RECEIVE:
+		return true;
+	default:
+		return false;
+	}
+}
+
 /*
  * Run a tool, from the menu or its hotkey. Local only: none of these
  * send anything to the host. Settings changed here (the printer) last
  * for the session; SET-UP's Save makes them stick.
+ *
+ * In a build without the card driver (NDB, storage_present() false) the
+ * menu never offers the card's tools, but their hotkeys are still in
+ * the settings record: those say why nothing happened and change
+ * nothing, so "printer on" can't be toggled into a state that only
+ * fails later.
  */
 static void
 run_tool(enum tool tool)
@@ -2353,6 +2390,12 @@ run_tool(enum tool tool)
 	static const char clear[] = "\x1b[H\x1b[2J";
 	static const char soft_reset[] = "\x1b[!p";
 
+	if (tool_needs_card(tool) && !storage_present())
+	{
+		term_status_message(&term, "No card support in this build",
+							now_ms());
+		return;
+	}
 	switch (tool)
 	{
 	case TOOL_MENU:

@@ -119,6 +119,11 @@ What differs between boards has exactly one home each
 - **A different driver**: its own file, wrapped whole in the
   `VEETEE_VIDEO_...`-style macro `machine.h` defines for the board.
 
+A **build variant** that leaves a driver out follows the third rule:
+the "NDB" envs (`-DVEETEE_NO_STORAGE`) build `src/storage_none.c` in
+place of `src/storage_sd.cpp`, each wrapped whole in that macro. The
+card's users are not `#ifdef`ed; menus ask `storage_present()`.
+
 `#ifdef VEETEE_BOARD_...` appears in `machine.h` and around each
 `machine_<board>.c`, and nowhere else. Public symbols of this module
 start `machine_`; the one object is `machine`.

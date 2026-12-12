@@ -13,7 +13,12 @@
  * a card with a few hundred fonts (twice that with the "._" files macOS
  * leaves behind) took longer than the 8 s watchdog. SdFat's
  * FsFile::openNext() opens the next entry where the iterator stands.
+ *
+ * Wrapped whole in VEETEE_NO_STORAGE: the "NDB" variants build
+ * storage_none.c in its place and never link SdFat.
  */
+#ifndef VEETEE_NO_STORAGE
+
 #include <Arduino.h>
 #include <SPI.h>
 #include <SdFat.h>
@@ -50,6 +55,12 @@ file_for(int handle)
 	if (handle < 0 || handle >= STORAGE_MAX_OPEN || !files[handle].isOpen())
 		return nullptr;
 	return &files[handle];
+}
+
+extern "C" bool
+storage_present(void)
+{
+	return true;
 }
 
 extern "C" bool
@@ -243,3 +254,5 @@ storage_list(const char *dir, size_t peek, storage_entry_fn entry,
 	folder.close();
 	return true;
 }
+
+#endif /* !VEETEE_NO_STORAGE */
