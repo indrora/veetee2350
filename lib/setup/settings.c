@@ -43,6 +43,46 @@ const uint32_t settings_bauds[SETTINGS_BAUDS] = {
 };
 static_assert(SETTINGS_BAUD_DEFAULT < SETTINGS_BAUDS);
 
+
+/*
+ * Each tool's slot in settings.hotkeys[], which is stored: these
+ * numbers are the record's layout and never change, whatever order the
+ * tools are listed in. Every tool has a line here, the hotkey-less ones
+ * TOOL_NO_HOTKEY: a tool left out would get 0, the Tools menu's own
+ * slot (test_setup checks that no two tools share one).
+ */
+static const int8_t hotkey_slots[TOOL_COUNT] = {
+	[TOOL_MENU] = 0,
+	[TOOL_SETUP] = 1,
+	[TOOL_SCREENSHOT] = 2,
+	[TOOL_PRINT_SCREEN] = 3,
+	[TOOL_PRINTER] = 4,
+	[TOOL_CAPTURE] = 5,
+	[TOOL_REPLAY] = 6,
+	[TOOL_SEND] = 7,
+	[TOOL_RECEIVE] = 8,
+	[TOOL_CLEAR] = 9,
+	[TOOL_SOFT_RESET] = 10,
+	[TOOL_HARD_RESET] = 11,
+	[TOOL_ABOUT] = TOOL_NO_HOTKEY,
+	[TOOL_FILES] = TOOL_NO_HOTKEY,
+};
+
+int
+tool_hotkey_slot(enum tool tool)
+{
+	return (unsigned)tool < TOOL_COUNT ? hotkey_slots[tool] :
+	    TOOL_NO_HOTKEY;
+}
+
+struct hotkey *
+settings_hotkey(struct settings *settings, enum tool tool)
+{
+	int slot = tool_hotkey_slot(tool);
+
+	return slot == TOOL_NO_HOTKEY ? nullptr : &settings->hotkeys[slot];
+}
+
 void
 settings_defaults(struct settings *settings)
 {
@@ -71,8 +111,10 @@ settings_defaults(struct settings *settings)
 	/* Ctrl+F3 opens the Tools menu (plain F3, SET-UP on a VT220, goes
 	 * to the host now); F12 keeps taking screenshots. The rest are
 	 * unbound (KEY_NONE is 0). */
-	settings->hotkeys[TOOL_MENU] = (struct hotkey){KEY_F3, 0, KEY_MOD_CTRL};
-	settings->hotkeys[TOOL_SCREENSHOT] = (struct hotkey){KEY_F12, 0, 0};
+	*settings_hotkey(settings, TOOL_MENU) =
+	    (struct hotkey){KEY_F3, 0, KEY_MOD_CTRL};
+	*settings_hotkey(settings, TOOL_SCREENSHOT) =
+	    (struct hotkey){KEY_F12, 0, 0};
 	/* Debug builds show what they measure (build.h). */
 	settings->profiler_bar = PROFILER_DEBUG;
 	/* The USB line, as before the UART existed; 8N1 at 115200 is what

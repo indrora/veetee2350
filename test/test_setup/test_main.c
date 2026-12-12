@@ -835,9 +835,9 @@ test_hotkey_matching(void)
 	struct hotkey none = {KEY_NONE, 0, 0};
 
 	settings_defaults(&settings);
-	TEST_ASSERT_TRUE(hotkey_matches(&settings.hotkeys[TOOL_MENU],
+	TEST_ASSERT_TRUE(hotkey_matches(settings_hotkey(&settings, TOOL_MENU),
 	    &ctrl_f3));
-	TEST_ASSERT_FALSE(hotkey_matches(&settings.hotkeys[TOOL_MENU], &f3));
+	TEST_ASSERT_FALSE(hotkey_matches(settings_hotkey(&settings, TOOL_MENU), &f3));
 	TEST_ASSERT_TRUE(hotkey_matches(&bracket, &ctrl_bracket));
 	TEST_ASSERT_FALSE(hotkey_matches(&none, &f3));
 }
@@ -858,22 +858,22 @@ test_hotkeys_page(void)
 	TEST_ASSERT_TRUE(setup.capturing);
 	setup_key(&setup, &ctrl_f3);
 	TEST_ASSERT_FALSE(setup.capturing);
-	TEST_ASSERT_EQUAL(KEY_F3, setup.work.hotkeys[TOOL_SCREENSHOT].code);
+	TEST_ASSERT_EQUAL(KEY_F3, settings_hotkey(&setup.work, TOOL_SCREENSHOT)->code);
 	TEST_ASSERT_EQUAL(KEY_MOD_CTRL,
-	    setup.work.hotkeys[TOOL_SCREENSHOT].mods);
-	TEST_ASSERT_EQUAL(KEY_NONE, setup.work.hotkeys[TOOL_MENU].code);
+	    settings_hotkey(&setup.work, TOOL_SCREENSHOT)->mods);
+	TEST_ASSERT_EQUAL(KEY_NONE, settings_hotkey(&setup.work, TOOL_MENU)->code);
 	TEST_ASSERT_NOT_NULL(strstr(setup.message, "taken from Tools menu"));
 	/* Esc while capturing cancels; Delete unbinds; Esc leaves. */
 	press(KEY_ENTER, 0);
 	press(KEY_ESCAPE, 0);
-	TEST_ASSERT_EQUAL(KEY_F3, setup.work.hotkeys[TOOL_SCREENSHOT].code);
+	TEST_ASSERT_EQUAL(KEY_F3, settings_hotkey(&setup.work, TOOL_SCREENSHOT)->code);
 	press(KEY_DELETE, 0);
-	TEST_ASSERT_EQUAL(KEY_NONE, setup.work.hotkeys[TOOL_SCREENSHOT].code);
+	TEST_ASSERT_EQUAL(KEY_NONE, settings_hotkey(&setup.work, TOOL_SCREENSHOT)->code);
 	press(KEY_ESCAPE, 0);
 	TEST_ASSERT_EQUAL(PAGE_DIRECTORY, setup.page);
 	TEST_ASSERT_EQUAL(ITEM_HOTKEYS, setup.selected);
 	/* Nothing was saved: the stored settings still have Ctrl+F3. */
-	TEST_ASSERT_EQUAL(KEY_F3, settings.hotkeys[TOOL_MENU].code);
+	TEST_ASSERT_EQUAL(KEY_F3, settings_hotkey(&settings, TOOL_MENU)->code);
 }
 
 static void
@@ -943,7 +943,7 @@ test_settings_upgrade(void)
 	TEST_ASSERT_EQUAL(1, upgraded.printer);
 	TEST_ASSERT_EQUAL_STRING("sd:Rainbow", upgraded.font);
 	/* New fields are defaults, not the old padding or stale flash. */
-	TEST_ASSERT_EQUAL(KEY_F3, upgraded.hotkeys[TOOL_MENU].code);
+	TEST_ASSERT_EQUAL(KEY_F3, settings_hotkey(&upgraded, TOOL_MENU)->code);
 	TEST_ASSERT_EQUAL(1, upgraded.peek_time);
 	TEST_ASSERT_EQUAL(PROFILER_DEBUG, upgraded.profiler_bar);
 	/* A corrupted old record is refused. */
@@ -1075,6 +1075,43 @@ picker_press(enum key_code code)
 	struct key_event key = {.code = code};
 
 	return picker_key(&picker, &key);
+}
+
+/*
+ * Hotkey slots are the stored record's layout, apart from the order of
+ * the tools: every slot belongs to exactly one tool, and a tool without
+ * one says so with the sentinel (and nullptr), not by where it sits.
+ */
+static void
+test_hotkey_slots(void)
+{
+	struct settings settings;
+	unsigned used[HOTKEY_SLOTS] = {0};
+
+	settings_defaults(&settings);
+	for (unsigned tool = 0; tool < TOOL_COUNT; tool++) {
+		int slot = tool_hotkey_slot((enum tool)tool);
+
+		if (slot == TOOL_NO_HOTKEY) {
+			TEST_ASSERT_NULL(settings_hotkey(&settings,
+			    (enum tool)tool));
+			continue;
+		}
+		TEST_ASSERT_TRUE(slot >= 0 && slot < HOTKEY_SLOTS);
+		used[slot]++;
+		TEST_ASSERT_EQUAL_PTR(&settings.hotkeys[slot],
+		    settings_hotkey(&settings, (enum tool)tool));
+	}
+	for (unsigned slot = 0; slot < HOTKEY_SLOTS; slot++)
+		TEST_ASSERT_EQUAL_MESSAGE(1, used[slot], "a slot shared or lost");
+	/* As stored since version 10, wherever the tools are listed. */
+	TEST_ASSERT_EQUAL(0, tool_hotkey_slot(TOOL_MENU));
+	TEST_ASSERT_EQUAL(8, tool_hotkey_slot(TOOL_RECEIVE));
+	TEST_ASSERT_EQUAL(9, tool_hotkey_slot(TOOL_CLEAR));
+	TEST_ASSERT_EQUAL(11, tool_hotkey_slot(TOOL_HARD_RESET));
+	TEST_ASSERT_EQUAL(TOOL_NO_HOTKEY, tool_hotkey_slot(TOOL_FILES));
+	TEST_ASSERT_EQUAL(TOOL_NO_HOTKEY, tool_hotkey_slot(TOOL_ABOUT));
+	TEST_ASSERT_EQUAL(TOOL_NO_HOTKEY, tool_hotkey_slot(TOOL_COUNT));
 }
 
 /* The picker: sorted, sized to fit, paths in and out of directories. */
@@ -1435,6 +1472,7 @@ main(void)
 {
 	UNITY_BEGIN();
 	RUN_TEST(test_tools_menu);
+	RUN_TEST(test_hotkey_slots);
 	RUN_TEST(test_picker);
 	RUN_TEST(test_picker_folder);
 	RUN_TEST(test_picker_new_folder);

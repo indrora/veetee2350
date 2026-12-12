@@ -81,3 +81,14 @@ Host tests: 254, the picker's manager mode among them.
 - No recursive delete, no copy, no straight receive.
 - Files has no hotkey: the hotkey table is part of the stored settings
   record and can't grow in place.
+
+## Afterwards: where a tool sits is not what it is stored as
+
+Files first went in at the bottom of the Tools menu, under About,
+because "has no hotkey" was spelt "comes after `TOOL_HOTKEY_COUNT` in
+the enum" and the enum was also the menu's order. Now each tool has a
+line in `hotkey_slots` (`lib/setup/settings.c`): its slot in the stored
+array, or `TOOL_NO_HOTKEY`. `settings_hotkey()` hands back the hotkey
+or `nullptr`. The enum is only the menu's order, so Files sits under
+Receive file where it belongs, and the stored record has not moved: on
+hw2 the saved Ctrl+F3 and F12 still do what they did.

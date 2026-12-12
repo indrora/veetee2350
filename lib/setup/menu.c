@@ -29,11 +29,11 @@ static const char *const tool_names[TOOL_COUNT] = {
 	[TOOL_REPLAY] = "Replay file...",
 	[TOOL_SEND] = "Send file...",
 	[TOOL_RECEIVE] = "Receive file...",
+	[TOOL_FILES] = "Files...",
 	[TOOL_CLEAR] = "Clear screen",
 	[TOOL_SOFT_RESET] = "Soft reset",
 	[TOOL_HARD_RESET] = "Hard reset",
 	[TOOL_ABOUT] = "About...",
-	[TOOL_FILES] = "Files...",
 };
 
 bool
@@ -100,7 +100,7 @@ void
 menu_open(struct menu *menu, const struct font *font, uint16_t fg,
     uint16_t bg, unsigned cols, unsigned rows,
     const bool available[TOOL_COUNT], const char *const state[TOOL_COUNT],
-    const struct hotkey hotkeys[TOOL_HOTKEY_COUNT])
+    const struct hotkey hotkeys[HOTKEY_SLOTS])
 {
 	memset(menu, 0, sizeof(*menu));
 	menu->font = font;
@@ -113,9 +113,12 @@ menu_open(struct menu *menu, const struct font *font, uint16_t fg,
 			strncpy(menu->state[tool], state[tool],
 			    MENU_STATE_MAX - 1);
 		}
-		/* The rest stay as the memset left them: KEY_NONE. */
-		if (tool < TOOL_HOTKEY_COUNT)
-			menu->hotkeys[tool] = hotkeys[tool];
+		/* A tool with no slot stays as the memset left it:
+		 * KEY_NONE, and nothing in the key column. */
+		int slot = tool_hotkey_slot((enum tool)tool);
+
+		if (slot != TOOL_NO_HOTKEY)
+			menu->hotkeys[tool] = hotkeys[slot];
 	}
 	draw(menu);
 

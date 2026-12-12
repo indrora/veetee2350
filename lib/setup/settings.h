@@ -33,8 +33,10 @@
 #define SETTINGS_ANSWERBACK_MAX	32
 
 /*
- * Things a hotkey (or the Tools menu) can do. The order is the Tools
- * menu's; the values are stored in settings, so only ever append.
+ * Things a hotkey (or the Tools menu) can do, in the Tools menu's
+ * order. The order is free: put a new tool where it reads best. What a
+ * tool's hotkey is stored under is its slot (tool_hotkey_slot, the
+ * table in settings.c), not its place here.
  */
 enum tool {
 	TOOL_MENU,		/* open the Tools menu itself */
@@ -46,24 +48,25 @@ enum tool {
 	TOOL_REPLAY,
 	TOOL_SEND,
 	TOOL_RECEIVE,
+	TOOL_FILES,		/* the file manager: no hotkey */
 	TOOL_CLEAR,		/* clear the screen, home the cursor */
 	TOOL_SOFT_RESET,	/* DECSTR */
 	TOOL_HARD_RESET,	/* RIS */
-	TOOL_ABOUT,		/* the About screen: menu only, no hotkey */
-	TOOL_FILES,		/* the file manager: menu only, no hotkey */
+	TOOL_ABOUT,		/* the About screen: no hotkey */
 	TOOL_COUNT
 };
 /*
- * The tools a hotkey can run: the first this many, which is the length
- * of settings.hotkeys[] and so part of the stored record's layout.
- * hotkeys[] sits in the middle of the record, and records upgrade by
- * being a prefix of today's (SETTINGS_UPGRADE_FROM), so it cannot grow
- * without moving every field after it. A tool added past here is in the
- * Tools menu and has no hotkey; giving one a hotkey means a new array at
- * the record's end, not a bigger number here.
+ * settings.hotkeys[] has this many slots, and that is part of the
+ * stored record's layout: the array sits in the middle of the record,
+ * and records upgrade by being a prefix of today's
+ * (SETTINGS_UPGRADE_FROM), so it cannot grow without moving every field
+ * after it. All twelve are taken. A new tool therefore has no hotkey
+ * (TOOL_NO_HOTKEY in the slot table); giving one a hotkey means a new
+ * array at the record's end and slots numbered on from here.
  */
-#define TOOL_HOTKEY_COUNT	TOOL_ABOUT
-static_assert(TOOL_HOTKEY_COUNT == 12);	/* as stored since version 10 */
+#define HOTKEY_SLOTS	12	/* as stored since version 10 */
+/* tool_hotkey_slot() of a tool that has, and can have, no hotkey. */
+#define TOOL_NO_HOTKEY	(-1)
 
 /*
  * A key that runs a tool: enum key_code (keys.h, KEY_NONE = unbound),
@@ -75,6 +78,16 @@ struct hotkey {
 	uint8_t		byte;
 	uint8_t		mods;
 };
+
+struct settings;
+/*
+ * Where `tool`'s hotkey lives in settings.hotkeys[]: 0 to HOTKEY_SLOTS
+ * - 1, or TOOL_NO_HOTKEY. Slots are the stored layout: never renumber
+ * one.
+ */
+int	tool_hotkey_slot(enum tool tool);
+/* `tool`'s hotkey in `settings`, or nullptr if it has none to bind. */
+struct hotkey *settings_hotkey(struct settings *settings, enum tool tool);
 
 /* Where the status line goes; peeking ones show only after a change. */
 enum status_line_mode {
@@ -222,7 +235,7 @@ struct settings {
 	uint8_t		status_line;	/* enum status_line_mode */
 	uint8_t		peek_time;	/* index into settings_peek_seconds */
 	uint8_t		capture;	/* host output to /capture on the card */
-	struct hotkey	hotkeys[TOOL_HOTKEY_COUNT];
+	struct hotkey	hotkeys[HOTKEY_SLOTS];	/* by tool_hotkey_slot */
 	uint8_t		profiler_bar;	/* enum profiler_bar_mode */
 	uint8_t		replay_newlines;	/* enum replay_newlines */
 	uint8_t		line_port;	/* enum line_port */

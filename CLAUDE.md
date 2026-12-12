@@ -59,7 +59,8 @@
   pool are parked in PSRAM (`term_park` / `term_unpark`,
   `lib/term/park.c`). While `about_parked` (`src/app.c`) nothing may
   feed, reset or read the terminal. No PSRAM: a plain box. A new tool
-  that needs no hotkey goes after `TOOL_HOTKEY_COUNT`, which leaves the
+  that needs no hotkey goes anywhere in `enum tool` (menu order) with
+  `TOOL_NO_HOTKEY` in `hotkey_slots` (`lib/setup/settings.c`), which leaves the
   settings record alone.
 - File transfer (Tools > Send file / Receive file): ZMODEM and YMODEM,
   no bare XMODEM (the user's call). Protocols in `lib/zmodem` and

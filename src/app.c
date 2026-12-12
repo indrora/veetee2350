@@ -2830,9 +2830,15 @@ run_tool(enum tool tool)
 static int
 hotkey_tool(const struct key_event *key)
 {
-	for (unsigned tool = 0; tool < TOOL_HOTKEY_COUNT; tool++)
-		if (hotkey_matches(&settings.hotkeys[tool], key))
+	for (unsigned tool = 0; tool < TOOL_COUNT; tool++)
+	{
+		const struct hotkey *hotkey =
+			settings_hotkey(&settings, (enum tool)tool);
+
+		/* nullptr: a tool with no hotkey to have. */
+		if (hotkey != nullptr && hotkey_matches(hotkey, key))
 			return (int)tool;
+	}
 	return -1;
 }
 
