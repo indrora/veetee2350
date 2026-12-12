@@ -1222,6 +1222,54 @@ test_picker_new_folder(void)
 	TEST_ASSERT_EQUAL(1, picker.count);
 }
 
+/* Delete: asked first, only a typed y is yes, only real entries. */
+static void
+test_picker_delete(void)
+{
+	char path[PICKER_NAME * 2];
+
+	picker_begin(&picker, "/download", "", "Save here", "New folder...");
+	TEST_ASSERT_TRUE(picker_add(&picker, "old", 0, true));
+	TEST_ASSERT_TRUE(picker_add(&picker, "inbox", 0, true));
+	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
+
+	/* "Save here", "New folder..." and "../" can't be deleted. */
+	for (int row = 0; row < 3; row++) {
+		TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_DELETE));
+		TEST_ASSERT_FALSE(picker.asking);
+		TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_DOWN));
+	}
+	/* On "inbox": Del asks; Enter, Esc and n are all "no". */
+	TEST_ASSERT_EQUAL_STRING("inbox", picker.entries[3].name);
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_DELETE));
+	TEST_ASSERT_TRUE(picker.asking);
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_ENTER));
+	TEST_ASSERT_FALSE(picker.asking);
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_DELETE));
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_ESCAPE));
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_DELETE));
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("n"));
+	/* A y with no question up is nothing. */
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("y"));
+	/* Del, y: delete the selected entry. */
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_DELETE));
+	TEST_ASSERT_EQUAL(PICKER_DELETE, picker_type("y"));
+	TEST_ASSERT_FALSE(picker.asking);
+	TEST_ASSERT_EQUAL(3, picker.selected);
+	picker_path(&picker, (int)picker.selected, path, sizeof(path));
+	TEST_ASSERT_EQUAL_STRING("/download/inbox", path);
+
+	/* Files in a file picker too; and the selection can be put back,
+	 * clamped to what is left. */
+	picker_begin(&picker, "/capture", "", nullptr, nullptr);
+	TEST_ASSERT_TRUE(picker_add(&picker, "a.rec", 1, false));
+	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
+	picker_select(&picker, 9);
+	TEST_ASSERT_EQUAL(1, picker.selected);
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_DELETE));
+	TEST_ASSERT_EQUAL(PICKER_DELETE, picker_type("Y"));
+}
+
 /* More entries than fit: the list scrolls, and past 64 they're dropped. */
 static void
 test_picker_long(void)
@@ -1295,6 +1343,7 @@ main(void)
 	RUN_TEST(test_picker);
 	RUN_TEST(test_picker_folder);
 	RUN_TEST(test_picker_new_folder);
+	RUN_TEST(test_picker_delete);
 	RUN_TEST(test_picker_long);
 	RUN_TEST(test_hotkey_matching);
 	RUN_TEST(test_hotkeys_page);

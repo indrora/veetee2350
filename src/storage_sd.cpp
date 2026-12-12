@@ -228,6 +228,35 @@ storage_mkdir(const char *path)
 }
 
 extern "C" bool
+storage_remove(const char *path)
+{
+	FsFile item;
+	bool folder;
+
+	board_activity();
+	if (!mounted)
+		return false;
+	for (int handle = 0; handle < STORAGE_MAX_OPEN; handle++) {
+		if (files[handle].isOpen()) {
+			last_error = "a file is in use";
+			return false;
+		}
+	}
+	/* remove() is for files and rmdir() for folders, and neither
+	 * takes the other: look first. */
+	if (!item.open(&volume, path, O_RDONLY)) {
+		last_error = "not found";
+		return false;
+	}
+	folder = item.isDir();
+	item.close();
+	if (folder ? volume.rmdir(path) : volume.remove(path))
+		return true;
+	last_error = folder ? "folder not empty" : "can't delete";
+	return false;
+}
+
+extern "C" bool
 storage_list(const char *dir, size_t peek, storage_entry_fn entry,
     void *ctx)
 {

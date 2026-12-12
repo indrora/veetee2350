@@ -26,6 +26,11 @@
  * the caller, who makes the folder (picker_new_path says which) and
  * shows it. The picker itself never touches the card.
  *
+ * Delete, in every use: Del on a file or folder (not the rows that
+ * aren't on the card) asks on the hint line, `y` returns PICKER_DELETE
+ * and the caller removes picker_path() of `selected` and lists the
+ * folder again; any other key forgets the question.
+ *
  * Layering: pure module (host-testable). The app reads the directory
  * (lib/hal/storage.h) and adds its entries; this sorts, draws and
  * handles keys, and hands the drawing to the renderer as an overlay
@@ -75,6 +80,7 @@
 #define PICKER_STAY	(-1)
 #define PICKER_CLOSE	(-2)
 #define PICKER_CREATE	(-3)	/* a new folder was named: picker_new_path */
+#define PICKER_DELETE	(-4)	/* delete entry `selected`: confirmed */
 
 struct picker_entry {
 	char		 name[PICKER_NAME];
@@ -88,6 +94,7 @@ struct picker {
 	char		 hint[PICKER_COLS];
 	char		 here[PICKER_COLS];	/* "" : picking a file */
 	char		 create[PICKER_COLS];	/* "" : no "new folder" row */
+	bool		 asking;		/* "delete this?" is up */
 	bool		 naming;		/* typing the new folder's name */
 	char		 new_name[PICKER_NEW_MAX + 1];
 	unsigned	 count;
@@ -129,12 +136,19 @@ void	picker_show(struct picker *picker, const struct font *font,
  * characters FAT forbids, nor a leading dot, which would hide it),
  * Backspace takes one away, Esc goes back to the list, and Enter
  * returns PICKER_CREATE once there is a name.
+ *
+ * Del on a real entry asks (PICKER_STAY); then `y` or `Y` returns
+ * PICKER_DELETE with `selected` still on it, and anything else, Esc
+ * included, only takes the question down.
  */
 int	picker_key(struct picker *picker, const struct key_event *key);
 
 /* An entry by index (from picker_key), and the path it names. */
 const struct picker_entry *picker_entry(const struct picker *picker,
 	    int index);
+/* Move the selection (clamped): after a delete has relisted the folder,
+ * back to where the user was. */
+void	picker_select(struct picker *picker, unsigned index);
 /* After PICKER_CREATE: `dir` joined with the name that was typed. */
 void	picker_new_path(const struct picker *picker, char *path, unsigned len);
 /* Is this entry the folder itself (PICKER_HERE)? */

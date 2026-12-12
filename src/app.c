@@ -2020,11 +2020,11 @@ static struct picker_use_def
 	void (*picked)(const char *path);
 	char dir[PICKER_NAME]; /* where it opens: where it last was */
 } picker_uses[PICK_USES] = {
-	[PICK_REPLAY] = {"Replay", "Enter: play / open   Esc: close", nullptr,
+	[PICK_REPLAY] = {"Replay", "Enter: play / open  Del: delete  Esc: close", nullptr,
 					 nullptr, start_replay, "/capture"},
-	[PICK_SEND] = {"Send", "Enter: send / open   Esc: close", nullptr,
+	[PICK_SEND] = {"Send", "Enter: send / open  Del: delete  Esc: close", nullptr,
 				   nullptr, start_send, XFER_DOWNLOAD_DIR},
-	[PICK_RECEIVE] = {"Receive", "Enter: choose / open   Esc: close",
+	[PICK_RECEIVE] = {"Receive", "Enter: choose / open  Del: delete  Esc: close",
 					  "Save here", "New folder...", start_receive,
 					  XFER_DOWNLOAD_DIR},
 };
@@ -2202,6 +2202,31 @@ picker_key_pressed(const struct key_event *key)
 			term_status_message(&term, text, now_ms());
 			open_picker(picker_use, nullptr);
 		}
+		return;
+	}
+	if (picked == PICKER_DELETE)
+	{
+		/*
+		 * The user said y to "Delete this?" (the picker asks; the
+		 * card is ours). Gone or not, the folder is listed again,
+		 * with the selection back where it was so that the next
+		 * entry has moved up under it. A refusal (a folder with
+		 * things in it, a capture running) goes on the status line.
+		 */
+		unsigned at = ui.picker.selected;
+		bool gone;
+		char text[sizeof(path) + 48];
+
+		picker_path(&ui.picker, (int)at, path, sizeof(path));
+		gone = storage_remove(path);
+		if (!gone)
+			snprintf(text, sizeof(text), "Can't delete %s: %s", path,
+					 storage_error());
+		open_picker(picker_use, nullptr);
+		if (in_picker)
+			picker_select(&ui.picker, at);
+		if (!gone)
+			term_status_message(&term, text, now_ms());
 		return;
 	}
 	picker_path(&ui.picker, picked, path, sizeof(path));

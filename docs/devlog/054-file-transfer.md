@@ -14,8 +14,8 @@ from Homebrew, each file there and back and compared:
 | YMODEM | `lsb yrand.bin`, 40,000 bytes | `lrb` | identical |
 | ZMODEM | `lsz big.bin`, 6,000,000 bytes | | 24.4 s, about 246 kB/s |
 
-Host tests: 252, 28 of them new (12 YMODEM, 14 ZMODEM, the picker's
-folder mode and its new-folder row). `pizero`,
+Host tests: 253, 29 of them new (12 YMODEM, 14 ZMODEM, the picker's
+folder mode, new-folder row and delete). `pizero`,
 `console` and both `-ndb` and `-debug` variants build.
 
 ## No XMODEM
@@ -126,6 +126,25 @@ The picker still never touches the card: it collects the name and
 returns `PICKER_CREATE`; the app does the `storage_mkdir`. Only Receive
 asks for the row (`create` in its `picker_uses` entry). On hw2: made
 `/download/inbox`, received a file into it, sent it back, identical.
+
+### And taking things away again
+
+![Del on a folder in the Send picker: the hint line asks "Delete this?  y: delete  any other key: keep"](img/054-delete-ask.jpg)
+
+Every test above left a file on the card and nothing could remove it.
+Del on a file or folder, in any use of the picker, puts "Delete this?"
+on the hint line. Only a typed `y` is yes; Enter and Esc are no, since
+those are the keys a hand is already on. The list comes back with the
+selection where it was.
+
+Deliberately small: no undo, no recursion. A folder with anything in it
+is refused ("folder not empty" on the status line), and so is every
+delete while any file is open, a capture or the printer's included,
+because the driver can't tell whose file a handle is and pulling one
+from under its writer is how cards get corrupted. As before the picker
+only asks (`PICKER_DELETE`); `storage_remove` is new in the card driver
+and the app calls it. On hw2: the non-empty `/download/inbox` refused,
+then its file deleted, then the folder.
 
 ## NDB: no card at all
 

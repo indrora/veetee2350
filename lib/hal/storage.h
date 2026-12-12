@@ -76,6 +76,15 @@ bool	storage_close(int handle);
 
 bool	storage_exists(const char *path);
 bool	storage_mkdir(const char *path);	/* true if it exists after */
+/*
+ * Delete a file, or a folder that is empty. There is no undo and no
+ * recursion: a folder with anything in it is refused. So is everything
+ * while any file is open (a capture, the printer's file, a transfer):
+ * the driver doesn't know which path a handle is on, and taking a file
+ * out from under its writer corrupts the card. False with
+ * storage_error() saying which.
+ */
+bool	storage_remove(const char *path);
 
 /*
  * Call `entry` for each file and directory in `dir` (not recursive, in

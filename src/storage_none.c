@@ -105,6 +105,12 @@ storage_mkdir([[maybe_unused]] const char *path)
 }
 
 bool
+storage_remove([[maybe_unused]] const char *path)
+{
+	return false;
+}
+
+bool
 storage_list([[maybe_unused]] const char *dir, [[maybe_unused]] size_t peek,
     [[maybe_unused]] storage_entry_fn entry, [[maybe_unused]] void *ctx)
 {

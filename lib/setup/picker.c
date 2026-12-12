@@ -29,6 +29,7 @@ picker_begin(struct picker *picker, const char *dir, const char *hint,
 	snprintf(picker->create, sizeof(picker->create), "%s",
 	    here != nullptr && create != nullptr ? create : "");
 	picker->naming = false;
+	picker->asking = false;
 	picker->new_name[0] = '\0';
 	if (picker->here[0] != '\0')
 		(void)picker_add(picker, PICKER_HERE, 0, true);
@@ -114,7 +115,8 @@ draw(struct picker *picker)
 	snprintf(title, sizeof(title), "%s%s", picker->dir,
 	    picker->more ? " (first 64)" : "");
 	box_frame(box, title);
-	(void)box_text(box, 1, 2, box->cols, picker->naming ?
+	(void)box_text(box, 1, 2, box->cols, picker->asking ?
+	    "Delete this?   y: delete   any other key: keep" : picker->naming ?
 	    "Type a name   Enter: create   Esc: back" : picker->hint, false);
 	if (picker->count == 0)
 		(void)box_text(box, 2, 2, box->cols, "(empty)", false);
@@ -267,9 +269,26 @@ picker_key(struct picker *picker, const struct key_event *key)
 
 	if (picker->naming)
 		return naming_key(picker, key);
+	if (picker->asking) {
+		/* One key answers. Only a typed y is a yes: Enter, the key
+		 * under the finger that just pressed Del, is a no. */
+		picker->asking = false;
+		if (key->code == KEY_CHAR &&
+		    (key->byte == 'y' || key->byte == 'Y'))
+			return PICKER_DELETE;
+		draw(picker);
+		return PICKER_STAY;
+	}
 	switch (key->code) {
 	case KEY_ESCAPE:
 		return PICKER_CLOSE;
+	case KEY_DELETE:
+		/* Only what is on the card: not "here", "new", or "..". */
+		if (picker->count == 0 ||
+		    rank(&picker->entries[picker->selected]) != 3)
+			return PICKER_STAY;
+		picker->asking = true;
+		break;
 	case KEY_UP:
 		if (picker->selected > 0)
 			picker->selected--;
@@ -314,6 +333,15 @@ picker_entry(const struct picker *picker, int index)
 {
 	return index >= 0 && (unsigned)index < picker->count ?
 	    &picker->entries[index] : nullptr;
+}
+
+void
+picker_select(struct picker *picker, unsigned index)
+{
+	picker->selected = picker->count == 0 ? 0 :
+	    index < picker->count ? index : picker->count - 1;
+	follow(picker);
+	draw(picker);
 }
 
 void
