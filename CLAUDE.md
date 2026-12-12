@@ -70,7 +70,8 @@
   it. Host side is lrzsz (`sz`/`sb file` to the card's /download,
   `rz`/`rb` from it). No ZMODEM auto-start yet: the user picks the tool.
 - One file picker (`lib/setup/picker`), for files and for folders
-  (`picker_begin`'s `here`). Anything that asks the user for a place on
+  (`picker_begin`'s `here`; `create` adds a "New folder..." row, and
+  the app, not the picker, makes it on `PICKER_CREATE`). Anything that asks the user for a place on
   the card is a row of `picker_uses` in `src/app.c` (Replay, Send,
   Receive's "where to save"): add a row, never a second picker or a
   copy of `open_picker` / `picker_key_pressed`.

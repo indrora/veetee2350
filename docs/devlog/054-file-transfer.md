@@ -14,8 +14,8 @@ from Homebrew, each file there and back and compared:
 | YMODEM | `lsb yrand.bin`, 40,000 bytes | `lrb` | identical |
 | ZMODEM | `lsz big.bin`, 6,000,000 bytes | | 24.4 s, about 246 kB/s |
 
-Host tests: 251, 27 of them new (12 YMODEM, 14 ZMODEM, the picker's
-folder mode). `pizero`,
+Host tests: 252, 28 of them new (12 YMODEM, 14 ZMODEM, the picker's
+folder mode and its new-folder row). `pizero`,
 `console` and both `-ndb` and `-debug` variants build.
 
 ## No XMODEM
@@ -110,6 +110,22 @@ and the app's three uses became rows of one table, `picker_uses` in
 the function that gets the answer. One opener, one key handler. Before
 that there was a flag saying "this picker sends", and a third use would
 have needed a second flag.
+
+### A new folder, from the same box
+
+![The picker's "New folder" row turned into a line to type on: "New folder: inbox_"](img/054-new-folder.jpg)
+
+The folder you want is often one that isn't there yet. Under "Save
+here" there is now "New folder...": Enter turns the row into a line to
+type on, Enter again makes the folder and steps into it with "Save
+here" chosen, so a third Enter starts the transfer. Esc while typing
+goes back to the list. The name can't hold what FAT forbids, can't
+start with a dot (the picker hides those) and stops at 32 characters.
+
+The picker still never touches the card: it collects the name and
+returns `PICKER_CREATE`; the app does the `storage_mkdir`. Only Receive
+asks for the row (`create` in its `picker_uses` entry). On hw2: made
+`/download/inbox`, received a file into it, sent it back, identical.
 
 ## NDB: no card at all
 

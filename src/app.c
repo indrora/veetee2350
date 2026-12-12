@@ -1989,8 +1989,9 @@ list_entry(const char *name, uint32_t size, bool is_dir,
  * There is one file picker and one way to it. Whatever wants a place
  * on the card from the user is a row of `picker_uses`: what to call
  * the thing in a message, the hint line, whether a folder is wanted
- * rather than a file (`here`, the label of the "this folder" row), and
- * what to do with the answer. open_picker shows it, picker_key_pressed
+ * rather than a file (`here`, the label of the "this folder" row),
+ * whether one may be made on the way (`create`, the label of that
+ * row), and what to do with the answer. open_picker shows it, picker_key_pressed
  * walks the directories and hands the result to `picked`. Each use
  * remembers the folder it was last in, so Replay comes back to
  * /capture and Receive to wherever the last files went.
@@ -2014,16 +2015,18 @@ static struct picker_use_def
 {
 	const char *verb; /* "Replay: no card" */
 	const char *hint;
-	const char *here; /* nullptr: a file is wanted */
+	const char *here;	/* nullptr: a file is wanted */
+	const char *create; /* nullptr: no "new folder" row */
 	void (*picked)(const char *path);
 	char dir[PICKER_NAME]; /* where it opens: where it last was */
 } picker_uses[PICK_USES] = {
 	[PICK_REPLAY] = {"Replay", "Enter: play / open   Esc: close", nullptr,
-					 start_replay, "/capture"},
+					 nullptr, start_replay, "/capture"},
 	[PICK_SEND] = {"Send", "Enter: send / open   Esc: close", nullptr,
-				   start_send, XFER_DOWNLOAD_DIR},
+				   nullptr, start_send, XFER_DOWNLOAD_DIR},
 	[PICK_RECEIVE] = {"Receive", "Enter: choose / open   Esc: close",
-					  "Save here", start_receive, XFER_DOWNLOAD_DIR},
+					  "Save here", "New folder...", start_receive,
+					  XFER_DOWNLOAD_DIR},
 };
 static enum picker_use picker_use; /* what the open picker is for */
 
@@ -2051,7 +2054,7 @@ open_picker(enum picker_use use, const char *dir)
 	if (dir != def->dir)
 		snprintf(def->dir, sizeof(def->dir), "%s", dir);
 	picker_use = use;
-	picker_begin(&ui.picker, def->dir, def->hint, def->here);
+	picker_begin(&ui.picker, def->dir, def->hint, def->here, def->create);
 	(void)storage_list(def->dir, 0, list_entry, &ui.picker);
 	picker_show(&ui.picker, &term.font, theme_rgb565(term.options.fg_rgb),
 				theme_rgb565(term.options.bg_rgb), term.screen->cols,
@@ -2174,6 +2177,31 @@ picker_key_pressed(const struct key_event *key)
 	if (picked == PICKER_CLOSE)
 	{
 		close_menu();
+		return;
+	}
+	if (picked == PICKER_CREATE)
+	{
+		/*
+		 * A new folder was named (the picker only collects the
+		 * name; the card is ours). Made, it is where the picker
+		 * goes next, "this folder" chosen: Enter saves there. Not
+		 * made (a full card, a name FAT won't have), the picker
+		 * stays where it was and the status line says so.
+		 */
+		picker_new_path(&ui.picker, path, sizeof(path));
+		if (storage_mkdir(path))
+		{
+			open_picker(picker_use, path);
+		}
+		else
+		{
+			char text[sizeof(path) + 32];
+
+			snprintf(text, sizeof(text), "%s: can't create %s",
+					 picker_uses[picker_use].verb, path);
+			term_status_message(&term, text, now_ms());
+			open_picker(picker_use, nullptr);
+		}
 		return;
 	}
 	picker_path(&ui.picker, picked, path, sizeof(path));

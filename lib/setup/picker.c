@@ -16,7 +16,7 @@ is_root(const char *dir)
 
 void
 picker_begin(struct picker *picker, const char *dir, const char *hint,
-    const char *here)
+    const char *here, const char *create)
 {
 	picker->count = 0;
 	picker->selected = 0;
@@ -26,8 +26,14 @@ picker_begin(struct picker *picker, const char *dir, const char *hint,
 	snprintf(picker->hint, sizeof(picker->hint), "%s", hint);
 	snprintf(picker->here, sizeof(picker->here), "%s",
 	    here != nullptr ? here : "");
+	snprintf(picker->create, sizeof(picker->create), "%s",
+	    here != nullptr && create != nullptr ? create : "");
+	picker->naming = false;
+	picker->new_name[0] = '\0';
 	if (picker->here[0] != '\0')
 		(void)picker_add(picker, PICKER_HERE, 0, true);
+	if (picker->create[0] != '\0')
+		(void)picker_add(picker, PICKER_NEW, 0, true);
 	if (!is_root(dir))
 		(void)picker_add(picker, "..", 0, true);
 }
@@ -53,19 +59,21 @@ picker_add(struct picker *picker, const char *name, uint32_t size,
 	return true;
 }
 
-/* Where the two names that aren't names go: the folder itself, then
+/* Where the names that aren't names go: the folder itself, a new one,
  * its parent, then everything else. */
 static int
 rank(const struct picker_entry *entry)
 {
 	if (strcmp(entry->name, PICKER_HERE) == 0)
 		return 0;
-	if (strcmp(entry->name, "..") == 0)
+	if (strcmp(entry->name, PICKER_NEW) == 0)
 		return 1;
-	return 2;
+	if (strcmp(entry->name, "..") == 0)
+		return 2;
+	return 3;
 }
 
-/* PICKER_HERE, "..", then directories, then files; by name, ignoring
+/* PICKER_HERE, PICKER_NEW, "..", then directories, then files; by name, ignoring
  * case. */
 static int
 compare(const void *a, const void *b)
@@ -106,7 +114,8 @@ draw(struct picker *picker)
 	snprintf(title, sizeof(title), "%s%s", picker->dir,
 	    picker->more ? " (first 64)" : "");
 	box_frame(box, title);
-	(void)box_text(box, 1, 2, box->cols, picker->hint, false);
+	(void)box_text(box, 1, 2, box->cols, picker->naming ?
+	    "Type a name   Enter: create   Esc: back" : picker->hint, false);
 	if (picker->count == 0)
 		(void)box_text(box, 2, 2, box->cols, "(empty)", false);
 	for (unsigned i = 0; i < picker->list; i++) {
@@ -116,14 +125,21 @@ draw(struct picker *picker)
 		const struct picker_entry *entry = &picker->entries[index];
 		bool chosen = index == picker->selected;
 		unsigned row = i + 2;
-		char name[PICKER_NAME + 1];
+		/* The widest thing shown: a label, or the name being typed
+		 * after "New folder: " with its cursor. */
+		char name[PICKER_NAME + PICKER_COLS];
 
 		box_row(box, row, chosen);
 		if (strcmp(entry->name, PICKER_HERE) == 0)
 			snprintf(name, sizeof(name), "%s", picker->here);
-		else
+		else if (strcmp(entry->name, PICKER_NEW) != 0)
 			snprintf(name, sizeof(name), "%s%s", entry->name,
 			    entry->dir ? "/" : "");
+		else if (picker->naming)
+			snprintf(name, sizeof(name), "New folder: %s_",
+			    picker->new_name);
+		else
+			snprintf(name, sizeof(name), "%s", picker->create);
 		/* Long names stop short of the size column. */
 		(void)box_text(box, row, 2, box->cols - 8, name, chosen);
 		if (!entry->dir) {
@@ -186,11 +202,71 @@ picker_show(struct picker *picker, const struct font *font, uint16_t fg,
 	};
 }
 
+/* May `byte` be typed into a folder's name, as its `at`th character? */
+static bool
+name_char(uint8_t byte, size_t at)
+{
+	/* Printable ASCII, less what FAT forbids in a name. */
+	if (byte < 0x20 || byte > 0x7e || strchr("\\/:*?\"<>|", byte) != nullptr)
+		return false;
+	/* Not first: a dot (dot names are hidden from the picker, as in
+	 * ls) or a space (FAT drops it, and the name isn't what was typed). */
+	return at > 0 || (byte != '.' && byte != ' ');
+}
+
+/*
+ * A key while the new folder's name is being typed. The name is kept
+ * short enough that `dir` + "/" + name is still a path the picker can
+ * hold (PICKER_NAME).
+ */
+static int
+naming_key(struct picker *picker, const struct key_event *key)
+{
+	size_t len = strlen(picker->new_name);
+	size_t dir_len = strlen(picker->dir);
+	size_t room = dir_len + 2 < PICKER_NAME ? PICKER_NAME - dir_len - 2 : 0;
+
+	if (room > PICKER_NEW_MAX)
+		room = PICKER_NEW_MAX;
+	switch (key->code) {
+	case KEY_ESCAPE:
+		picker->naming = false;	/* back to the list, not out of it */
+		break;
+	case KEY_BACKSPACE:
+		if (len > 0)
+			picker->new_name[len - 1] = '\0';
+		break;
+	case KEY_CHAR:
+		if (len < room && name_char(key->byte, len)) {
+			picker->new_name[len] = (char)key->byte;
+			picker->new_name[len + 1] = '\0';
+		}
+		break;
+	case KEY_ENTER:
+		/* FAT drops trailing dots and spaces: so do we, first, so
+		 * the folder is called what the path says. */
+		while (len > 0 && (picker->new_name[len - 1] == ' ' ||
+		    picker->new_name[len - 1] == '.'))
+			picker->new_name[--len] = '\0';
+		if (len > 0) {
+			picker->naming = false;
+			return PICKER_CREATE;
+		}
+		break;
+	default:
+		return PICKER_STAY;
+	}
+	draw(picker);
+	return PICKER_STAY;
+}
+
 int
 picker_key(struct picker *picker, const struct key_event *key)
 {
 	const unsigned last = picker->count > 0 ? picker->count - 1 : 0;
 
+	if (picker->naming)
+		return naming_key(picker, key);
 	switch (key->code) {
 	case KEY_ESCAPE:
 		return PICKER_CLOSE;
@@ -217,7 +293,14 @@ picker_key(struct picker *picker, const struct key_event *key)
 		picker->selected = last;
 		break;
 	case KEY_ENTER:
-		return picker->count > 0 ? (int)picker->selected : PICKER_STAY;
+		if (picker->count == 0)
+			return PICKER_STAY;
+		if (strcmp(picker->entries[picker->selected].name,
+		    PICKER_NEW) != 0)
+			return (int)picker->selected;
+		picker->naming = true;
+		picker->new_name[0] = '\0';
+		break;
 	default:
 		return PICKER_STAY;
 	}
@@ -231,6 +314,13 @@ picker_entry(const struct picker *picker, int index)
 {
 	return index >= 0 && (unsigned)index < picker->count ?
 	    &picker->entries[index] : nullptr;
+}
+
+void
+picker_new_path(const struct picker *picker, char *path, unsigned len)
+{
+	snprintf(path, len, "%s%s%s", picker->dir,
+	    is_root(picker->dir) ? "" : "/", picker->new_name);
 }
 
 bool
