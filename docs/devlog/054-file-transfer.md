@@ -14,7 +14,8 @@ from Homebrew, each file there and back and compared:
 | YMODEM | `lsb yrand.bin`, 40,000 bytes | `lrb` | identical |
 | ZMODEM | `lsz big.bin`, 6,000,000 bytes | | 24.4 s, about 246 kB/s |
 
-Host tests: 250, 26 of them new (12 YMODEM, 14 ZMODEM). `pizero`,
+Host tests: 251, 27 of them new (12 YMODEM, 14 ZMODEM, the picker's
+folder mode). `pizero`,
 `console` and both `-ndb` and `-debug` variants build.
 
 ## No XMODEM
@@ -90,6 +91,25 @@ because a subpacket goes to the card only after its check passes.
 
 That path is exercised by the host tests and has not been on a real
 UART yet.
+
+## Where to put it, and one picker
+
+![Tools > Receive file: /download with "Save here" chosen, the way up below it](img/054-receive-where.jpg)
+
+Receive first went straight to `/download`. Now it asks: the picker
+opens there with "Save here" already chosen, so Enter is the old
+behaviour and anything else is a walk through the folders. The next
+Receive opens wherever the last one saved. Tried on hw2 by saving a
+file to the card's root and sending it back from there: identical.
+
+This is the same picker Replay and Send use, not a second one. It
+learnt one thing (`picker_begin`'s `here`: a first row that means "this
+folder", and files left out, since Enter on one would mean nothing),
+and the app's three uses became rows of one table, `picker_uses` in
+`src/app.c`: a hint, whether a folder is wanted, where it last was, and
+the function that gets the answer. One opener, one key handler. Before
+that there was a flag saying "this picker sends", and a third use would
+have needed a second flag.
 
 ## NDB: no card at all
 

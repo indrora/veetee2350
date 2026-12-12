@@ -69,6 +69,11 @@
   line is the transfer's: don't feed the terminal from it or write to
   it. Host side is lrzsz (`sz`/`sb file` to the card's /download,
   `rz`/`rb` from it). No ZMODEM auto-start yet: the user picks the tool.
+- One file picker (`lib/setup/picker`), for files and for folders
+  (`picker_begin`'s `here`). Anything that asks the user for a place on
+  the card is a row of `picker_uses` in `src/app.c` (Replay, Send,
+  Receive's "where to save"): add a row, never a second picker or a
+  copy of `open_picker` / `picker_key_pressed`.
 - Fonts: edit `tools/fonts.toml`, then `cd tools && uv run ttf2psf.py`
   regenerates `fonts/psf/` and `lib/font/fonts_builtin.c`.
 - Boot splash: replace `assets/splash.png` (256x256, RGB565; its top-right pixel fills the screen), then

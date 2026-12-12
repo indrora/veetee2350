@@ -65,6 +65,9 @@ static struct ymodem ymodem;
 static struct zmodem zmodem;
 static struct xfer_line line;
 static int handle = -1;
+/* Receiving: the folder the files go in, without a trailing slash
+ * ("" for the root), so "dir/name" is always right. */
+static char receive_dir[STORAGE_NAME_MAX + 1];
 static bool active;
 static bool sending;
 /* Which machines are still in it. Both, until one is engaged. */
@@ -85,11 +88,11 @@ io_send(const uint8_t *bytes, size_t len, void *ctx)
 static bool
 io_begin(const char *name, long size, void *ctx)
 {
-	char path[sizeof(XFER_DOWNLOAD_DIR) + 1 + YMODEM_NAME_MAX];
+	char path[sizeof(receive_dir) + 1 + YMODEM_NAME_MAX];
 
 	(void)size;
 	(void)ctx;
-	snprintf(path, sizeof(path), "%s/%s", XFER_DOWNLOAD_DIR, name);
+	snprintf(path, sizeof(path), "%s/%s", receive_dir, name);
 	handle = storage_open(path, STORAGE_CREATE);
 	return handle >= 0;
 }
@@ -168,14 +171,19 @@ started(bool is_sending)
 }
 
 bool
-xfer_sd_receive(const struct xfer_line *with, uint32_t now_ms, char *error,
-    size_t error_len)
+xfer_sd_receive(const struct xfer_line *with, const char *dir,
+    uint32_t now_ms, char *error, size_t error_len)
 {
-	if (!storage_mount() || !storage_mkdir(XFER_DOWNLOAD_DIR)) {
-		snprintf(error, error_len, "%s", storage_mount() ?
-		    "can't create " XFER_DOWNLOAD_DIR : storage_error());
+	if (!storage_mount()) {
+		snprintf(error, error_len, "%s", storage_error());
 		return false;
 	}
+	if (strlen(dir) >= sizeof(receive_dir) || !storage_exists(dir)) {
+		snprintf(error, error_len, "no such folder");
+		return false;
+	}
+	snprintf(receive_dir, sizeof(receive_dir), "%s",
+	    strcmp(dir, "/") == 0 ? "" : dir);
 	line = *with;
 	drain_line();
 	zmodem_receive_start(&zmodem, &zmodem_io,

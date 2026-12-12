@@ -1920,7 +1920,6 @@ static union
 	struct picker picker;
 } ui;
 static bool in_menu, in_picker;
-static char picker_dir[PICKER_NAME] = "/capture";
 
 static void
 close_menu(void)
@@ -1984,30 +1983,76 @@ list_entry(const char *name, uint32_t size, bool is_dir,
 	return picker_add(ctx, name, size, is_dir);
 }
 
-/* Show `dir` in the picker (the root if it isn't there). */
-/* What Enter on a file in the picker does: replay it, or (Tools >
- * Send file) send it to the host. Set by whoever opens the picker. */
-static bool picker_sends;
-
-static void
-open_picker(const char *dir)
+/*
+ * --- the picker's uses (lib/setup/picker.h) ---------------------------
+ *
+ * There is one file picker and one way to it. Whatever wants a place
+ * on the card from the user is a row of `picker_uses`: what to call
+ * the thing in a message, the hint line, whether a folder is wanted
+ * rather than a file (`here`, the label of the "this folder" row), and
+ * what to do with the answer. open_picker shows it, picker_key_pressed
+ * walks the directories and hands the result to `picked`. Each use
+ * remembers the folder it was last in, so Replay comes back to
+ * /capture and Receive to wherever the last files went.
+ *
+ * To add a use: an enum value, a row, a function taking the path. Not
+ * another picker, and not another copy of these two functions.
+ */
+enum picker_use
 {
+	PICK_REPLAY,  /* a file, to play into the terminal */
+	PICK_SEND,	  /* a file, to send to the host */
+	PICK_RECEIVE, /* a folder, for what the host sends */
+	PICK_USES
+};
+
+static void start_replay(const char *path);
+static void start_send(const char *path);
+static void start_receive(const char *dir);
+
+static struct picker_use_def
+{
+	const char *verb; /* "Replay: no card" */
+	const char *hint;
+	const char *here; /* nullptr: a file is wanted */
+	void (*picked)(const char *path);
+	char dir[PICKER_NAME]; /* where it opens: where it last was */
+} picker_uses[PICK_USES] = {
+	[PICK_REPLAY] = {"Replay", "Enter: play / open   Esc: close", nullptr,
+					 start_replay, "/capture"},
+	[PICK_SEND] = {"Send", "Enter: send / open   Esc: close", nullptr,
+				   start_send, XFER_DOWNLOAD_DIR},
+	[PICK_RECEIVE] = {"Receive", "Enter: choose / open   Esc: close",
+					  "Save here", start_receive, XFER_DOWNLOAD_DIR},
+};
+static enum picker_use picker_use; /* what the open picker is for */
+
+/*
+ * Show the picker for `use`, at `dir` or (nullptr) where that use last
+ * was; the root if that isn't there.
+ */
+static void
+open_picker(enum picker_use use, const char *dir)
+{
+	struct picker_use_def *def = &picker_uses[use];
 	char text[64];
 
 	if (!storage_mount())
 	{
-		snprintf(text, sizeof(text), "%s: %s",
-				 picker_sends ? "Send" : "Replay", storage_error());
+		snprintf(text, sizeof(text), "%s: %s", def->verb, storage_error());
 		term_status_message(&term, text, now_ms());
 		return;
 	}
+	if (dir == nullptr)
+		dir = def->dir;
 	if (!storage_exists(dir))
 		dir = "/";
-	snprintf(picker_dir, sizeof(picker_dir), "%s", dir);
-	picker_begin(&ui.picker, picker_dir,
-				 picker_sends ? "Enter: send / open   Esc: close"
-							  : "Enter: play / open   Esc: close");
-	(void)storage_list(picker_dir, 0, list_entry, &ui.picker);
+	/* `dir` may be def->dir itself: snprintf onto itself is undefined. */
+	if (dir != def->dir)
+		snprintf(def->dir, sizeof(def->dir), "%s", dir);
+	picker_use = use;
+	picker_begin(&ui.picker, def->dir, def->hint, def->here);
+	(void)storage_list(def->dir, 0, list_entry, &ui.picker);
 	picker_show(&ui.picker, &term.font, theme_rgb565(term.options.fg_rgb),
 				theme_rgb565(term.options.bg_rgb), term.screen->cols,
 				term.screen->rows);
@@ -2040,7 +2085,9 @@ start_replay(const char *path)
  * Tools > Send file / Receive file: ZMODEM or YMODEM between the card
  * and the host, which runs lrzsz's `rz`/`rb` or `sz file`/`sb file`;
  * whichever it runs is what is spoken (xfer_sd.c). Either order works:
- * each side keeps asking for about a minute.
+ * each side keeps asking for about a minute. Both tools open the picker
+ * first ("the picker's uses"): Send for the file, Receive for the
+ * folder the files are to land in.
  *
  * For as long as it runs the line is the transfer's: app_poll gives
  * the terminal nothing from it, send_to_host sends nothing down it,
@@ -2086,13 +2133,14 @@ start_send(const char *path)
 	show_state();
 }
 
+/* Receive into `dir`, the folder the picker was asked for. */
 static void
-start_receive(void)
+start_receive(const char *dir)
 {
 	char error[48], text[96];
 	struct xfer_line with = xfer_line_now();
 
-	if (!xfer_sd_receive(&with, now_ms(), error, sizeof(error)))
+	if (!xfer_sd_receive(&with, dir, now_ms(), error, sizeof(error)))
 	{
 		snprintf(text, sizeof(text), "Receive: %s", error);
 		if (VEETEE_DEBUG_BUILD)
@@ -2101,7 +2149,7 @@ start_receive(void)
 		return;
 	}
 	if (VEETEE_DEBUG_BUILD)
-		usbio_printf("[xfer] receive started\r\n");
+		usbio_printf("[xfer] receive started: %s\r\n", dir);
 	show_state();
 }
 
@@ -2129,16 +2177,16 @@ picker_key_pressed(const struct key_event *key)
 		return;
 	}
 	picker_path(&ui.picker, picked, path, sizeof(path));
-	if (picker_entry(&ui.picker, picked)->dir)
+	/* A directory is walked into, unless it is the answer: the "this
+	 * folder" row of a use that wants one. */
+	if (picker_entry(&ui.picker, picked)->dir &&
+		!picker_is_here(&ui.picker, picked))
 	{
-		open_picker(path); /* into it, or up */
+		open_picker(picker_use, path); /* into it, or up */
 		return;
 	}
 	close_menu();
-	if (picker_sends)
-		start_send(path);
-	else
-		start_replay(path);
+	picker_uses[picker_use].picked(path);
 }
 
 static void
@@ -2559,20 +2607,27 @@ run_tool(enum tool tool)
 		}
 		else
 		{
-			picker_sends = false;
-			open_picker(picker_dir);
+			open_picker(PICK_REPLAY, nullptr);
 		}
 		break;
 	case TOOL_SEND:
 		if (xfer_line_ok("Send"))
-		{
-			picker_sends = true;
-			open_picker(picker_dir);
-		}
+			open_picker(PICK_SEND, nullptr);
 		break;
 	case TOOL_RECEIVE:
 		if (xfer_line_ok("Receive"))
-			start_receive();
+		{
+			/*
+			 * Asked where to save, starting at /download -- made
+			 * if it isn't there, so that Enter straight away is
+			 * the old behaviour -- or wherever the last ones went.
+			 */
+			if (strcmp(picker_uses[PICK_RECEIVE].dir,
+					   XFER_DOWNLOAD_DIR) == 0 &&
+				storage_mount())
+				(void)storage_mkdir(XFER_DOWNLOAD_DIR);
+			open_picker(PICK_RECEIVE, nullptr);
+		}
 		break;
 	case TOOL_CLEAR:
 		term_feed(&term, (const uint8_t *)clear, sizeof(clear) - 1);

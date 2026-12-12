@@ -1071,7 +1071,7 @@ test_picker(void)
 {
 	char path[PICKER_NAME * 2];
 
-	picker_begin(&picker, "/capture", "Enter: play");
+	picker_begin(&picker, "/capture", "Enter: play", nullptr);
 	TEST_ASSERT_TRUE(picker_add(&picker, "0002.rec", 310, false));
 	TEST_ASSERT_TRUE(picker_add(&picker, "old", 0, true));
 	TEST_ASSERT_TRUE(picker_add(&picker, "0001.REC", 12345, false));
@@ -1098,12 +1098,54 @@ test_picker(void)
 	TEST_ASSERT_EQUAL(PICKER_CLOSE, picker_press(KEY_ESCAPE));
 
 	/* At the root there's no "..", and paths don't double the slash. */
-	picker_begin(&picker, "/", "");
+	picker_begin(&picker, "/", "", nullptr);
 	TEST_ASSERT_TRUE(picker_add(&picker, "capture", 0, true));
 	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
 	TEST_ASSERT_EQUAL(1, picker.count);
 	picker_path(&picker, 0, path, sizeof(path));
 	TEST_ASSERT_EQUAL_STRING("/capture", path);
+}
+
+/* Picking a folder: the same picker, "this one" first, no files. */
+static void
+test_picker_folder(void)
+{
+	char path[PICKER_NAME * 2];
+
+	picker_begin(&picker, "/download", "Enter: save here", "Save here");
+	TEST_ASSERT_TRUE(picker_add(&picker, "notes.txt", 310, false));
+	TEST_ASSERT_TRUE(picker_add(&picker, "old", 0, true));
+	TEST_ASSERT_TRUE(picker_add(&picker, "Archive", 0, true));
+	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
+	TEST_ASSERT_EQUAL(4, picker.count);	/* the file is left out */
+	TEST_ASSERT_EQUAL_STRING(PICKER_HERE, picker.entries[0].name);
+	TEST_ASSERT_EQUAL_STRING("..", picker.entries[1].name);
+	TEST_ASSERT_EQUAL_STRING("Archive", picker.entries[2].name);
+	TEST_ASSERT_EQUAL_STRING("old", picker.entries[3].name);
+
+	/* Enter at once: the folder being shown. */
+	TEST_ASSERT_EQUAL(0, picker_press(KEY_ENTER));
+	TEST_ASSERT_TRUE(picker_is_here(&picker, 0));
+	picker_path(&picker, 0, path, sizeof(path));
+	TEST_ASSERT_EQUAL_STRING("/download", path);
+	TEST_ASSERT_FALSE(picker_is_here(&picker, 2));
+	picker_path(&picker, 2, path, sizeof(path));
+	TEST_ASSERT_EQUAL_STRING("/download/Archive", path);
+
+	/* The root can be chosen too, and has no "..". */
+	picker_begin(&picker, "/", "", "Save here");
+	TEST_ASSERT_TRUE(picker_add(&picker, "download", 0, true));
+	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
+	TEST_ASSERT_EQUAL(2, picker.count);
+	picker_path(&picker, 0, path, sizeof(path));
+	TEST_ASSERT_EQUAL_STRING("/", path);
+
+	/* A file picker has no such row. */
+	picker_begin(&picker, "/download", "", nullptr);
+	TEST_ASSERT_TRUE(picker_add(&picker, "notes.txt", 310, false));
+	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
+	TEST_ASSERT_EQUAL(2, picker.count);
+	TEST_ASSERT_FALSE(picker_is_here(&picker, 0));
 }
 
 /* More entries than fit: the list scrolls, and past 64 they're dropped. */
@@ -1112,7 +1154,7 @@ test_picker_long(void)
 {
 	char name[16];
 
-	picker_begin(&picker, "/capture", "");
+	picker_begin(&picker, "/capture", "", nullptr);
 	for (unsigned i = 0; i < 70; i++) {
 		snprintf(name, sizeof(name), "%04u.rec", i);
 		(void)picker_add(&picker, name, i, false);
@@ -1177,6 +1219,7 @@ main(void)
 	UNITY_BEGIN();
 	RUN_TEST(test_tools_menu);
 	RUN_TEST(test_picker);
+	RUN_TEST(test_picker_folder);
 	RUN_TEST(test_picker_long);
 	RUN_TEST(test_hotkey_matching);
 	RUN_TEST(test_hotkeys_page);

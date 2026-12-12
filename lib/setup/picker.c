@@ -15,7 +15,8 @@ is_root(const char *dir)
 }
 
 void
-picker_begin(struct picker *picker, const char *dir, const char *hint)
+picker_begin(struct picker *picker, const char *dir, const char *hint,
+    const char *here)
 {
 	picker->count = 0;
 	picker->selected = 0;
@@ -23,6 +24,10 @@ picker_begin(struct picker *picker, const char *dir, const char *hint)
 	picker->more = false;
 	snprintf(picker->dir, sizeof(picker->dir), "%s", dir);
 	snprintf(picker->hint, sizeof(picker->hint), "%s", hint);
+	snprintf(picker->here, sizeof(picker->here), "%s",
+	    here != nullptr ? here : "");
+	if (picker->here[0] != '\0')
+		(void)picker_add(picker, PICKER_HERE, 0, true);
 	if (!is_root(dir))
 		(void)picker_add(picker, "..", 0, true);
 }
@@ -33,6 +38,9 @@ picker_add(struct picker *picker, const char *name, uint32_t size,
 {
 	/* A name too long to keep can't be opened by it: leave it out. */
 	if (strlen(name) >= PICKER_NAME)
+		return true;
+	/* Picking a folder: a file can't be the answer. */
+	if (picker->here[0] != '\0' && !dir)
 		return true;
 	if (picker->count == PICKER_MAX) {
 		picker->more = true;
@@ -45,16 +53,27 @@ picker_add(struct picker *picker, const char *name, uint32_t size,
 	return true;
 }
 
-/* "..", then directories, then files; by name, ignoring case. */
+/* Where the two names that aren't names go: the folder itself, then
+ * its parent, then everything else. */
+static int
+rank(const struct picker_entry *entry)
+{
+	if (strcmp(entry->name, PICKER_HERE) == 0)
+		return 0;
+	if (strcmp(entry->name, "..") == 0)
+		return 1;
+	return 2;
+}
+
+/* PICKER_HERE, "..", then directories, then files; by name, ignoring
+ * case. */
 static int
 compare(const void *a, const void *b)
 {
 	const struct picker_entry *left = a, *right = b;
 
-	if (strcmp(left->name, "..") == 0)
-		return -1;
-	if (strcmp(right->name, "..") == 0)
-		return 1;
+	if (rank(left) != rank(right))
+		return rank(left) - rank(right);
 	if (left->dir != right->dir)
 		return left->dir ? -1 : 1;
 	return strcasecmp(left->name, right->name);
@@ -100,8 +119,11 @@ draw(struct picker *picker)
 		char name[PICKER_NAME + 1];
 
 		box_row(box, row, chosen);
-		snprintf(name, sizeof(name), "%s%s", entry->name,
-		    entry->dir ? "/" : "");
+		if (strcmp(entry->name, PICKER_HERE) == 0)
+			snprintf(name, sizeof(name), "%s", picker->here);
+		else
+			snprintf(name, sizeof(name), "%s%s", entry->name,
+			    entry->dir ? "/" : "");
 		/* Long names stop short of the size column. */
 		(void)box_text(box, row, 2, box->cols - 8, name, chosen);
 		if (!entry->dir) {
@@ -211,13 +233,21 @@ picker_entry(const struct picker *picker, int index)
 	    &picker->entries[index] : nullptr;
 }
 
+bool
+picker_is_here(const struct picker *picker, int index)
+{
+	const struct picker_entry *entry = picker_entry(picker, index);
+
+	return entry != nullptr && strcmp(entry->name, PICKER_HERE) == 0;
+}
+
 void
 picker_path(const struct picker *picker, int index, char *path,
     unsigned len)
 {
 	const struct picker_entry *entry = picker_entry(picker, index);
 
-	if (entry == nullptr) {
+	if (entry == nullptr || picker_is_here(picker, index)) {
 		snprintf(path, len, "%s", picker->dir);
 		return;
 	}

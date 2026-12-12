@@ -10,8 +10,9 @@
  * line on the other, through the two functions the app hands in --
  * the line is the app's (USB or a UART, src/app.c), not ours.
  *
- * Received files go to /download under the name the host gives
- * (replacing a file already called that). A transfer that dies leaves
+ * Received files go to the folder the caller names (the user's pick;
+ * /download to begin with) under the name the host gives, replacing a
+ * file already called that. A transfer that dies leaves
  * what had arrived.
  *
  * While a transfer is active the line is its own: the app must not
@@ -26,7 +27,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define XFER_DOWNLOAD_DIR	"/download"
+#define XFER_DOWNLOAD_DIR	"/download"	/* where Receive first offers */
 
 /*
  * The line, as the app sees it. `write` returns how many bytes it
@@ -48,11 +49,12 @@ enum xfer_state {
 };
 
 /*
- * Start receiving whatever the host sends. False, with a reason in
- * `error`, if the card or /download can't be had.
+ * Start receiving whatever the host sends, into the folder `dir`
+ * ("/download", or "/" for the root), which must exist. False, with a
+ * reason in `error`, if the card or the folder can't be had.
  */
-bool	xfer_sd_receive(const struct xfer_line *line, uint32_t now_ms,
-	    char *error, size_t error_len);
+bool	xfer_sd_receive(const struct xfer_line *line, const char *dir,
+	    uint32_t now_ms, char *error, size_t error_len);
 
 /* Start sending the card's file `path`. False with a reason if it
  * can't be opened. */
