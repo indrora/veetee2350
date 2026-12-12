@@ -2,12 +2,13 @@
  * xfer_sd.h — file transfers between the host and the SD card
  * (app-private): Tools > Send file, Receive file.
  *
- * The protocol is lib/ymodem's (YMODEM batch: the host runs lrzsz's
- * `sb file...` for us to receive, `rb` for us to send). This is the
- * glue: the card's files on one side (lib/hal/storage.h), the
- * communication line on the other, through the two functions the app
- * hands in -- the line is the app's (USB or a UART, src/app.c), not
- * ours.
+ * The protocols are lib/zmodem's and lib/ymodem's, and the host picks:
+ * it runs lrzsz's `sz file...` or `sb file...` for us to receive, `rz`
+ * or `rb` for us to send, and whichever of the two answers is the one
+ * used (xfer_sd.c, "which protocol"). No setting. This is the glue:
+ * the card's files on one side (lib/hal/storage.h), the communication
+ * line on the other, through the two functions the app hands in --
+ * the line is the app's (USB or a UART, src/app.c), not ours.
  *
  * Received files go to /download under the name the host gives
  * (replacing a file already called that). A transfer that dies leaves
@@ -27,11 +28,17 @@
 
 #define XFER_DOWNLOAD_DIR	"/download"
 
-/* The line, as the app sees it. `write` returns how many bytes it
- * took; the rest are offered again later. */
+/*
+ * The line, as the app sees it. `write` returns how many bytes it
+ * took; the rest are offered again later. `paced`: the line itself
+ * holds the host off when we are slow to read (USB, or a UART with
+ * RTS/CTS), so ZMODEM may stream; without it the sender is made to
+ * stop for an acknowledgement every 1 KiB.
+ */
 struct xfer_line {
 	size_t	(*read)(uint8_t *buf, size_t cap);
 	size_t	(*write)(const uint8_t *buf, size_t len);
+	bool	paced;
 };
 
 enum xfer_state {
@@ -66,9 +73,10 @@ enum xfer_state xfer_sd_poll(uint32_t now_ms);
 void	xfer_sd_cancel(void);
 
 /*
- * For the status line. Running: "Receive foo.bin 12k/40k",
- * "Send foo.bin, waiting for the host". After XFER_FINISHED: the
- * outcome, "Received 2 files", "Send failed: cancelled".
+ * For the status line. Running: "Receive foo.bin 12k/40k  Z" (Z or Y:
+ * the protocol), "Send: waiting for the host (rz or rb)". After
+ * XFER_FINISHED: the outcome, "Received 2 files", "Send failed:
+ * cancelled".
  */
 void	xfer_sd_describe(char *out, size_t len);
 

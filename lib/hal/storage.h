@@ -69,6 +69,8 @@ int	storage_open(const char *path, enum storage_mode mode);
 long	storage_read(int handle, void *buf, size_t len);
 long	storage_write(int handle, const void *buf, size_t len);
 long	storage_size(int handle);
+/* The next read starts at byte `pos` (files open for reading). */
+bool	storage_seek(int handle, long pos);
 /* Flushes; false if the data may not have reached the card. */
 bool	storage_close(int handle);
 

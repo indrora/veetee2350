@@ -81,6 +81,12 @@ storage_size([[maybe_unused]] int handle)
 }
 
 bool
+storage_seek([[maybe_unused]] int handle, [[maybe_unused]] long pos)
+{
+	return false;
+}
+
+bool
 storage_close([[maybe_unused]] int handle)
 {
 	return false;

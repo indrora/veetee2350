@@ -288,10 +288,17 @@ xfer_line_write(const uint8_t *buf, size_t len)
 	return len;
 }
 
-static const struct xfer_line xfer_line = {
-	.read = xfer_line_read,
-	.write = xfer_line_write,
-};
+/* The line as it is set up now: `paced` goes with the port and its
+ * flow control, which SET-UP can change between transfers. */
+static struct xfer_line
+xfer_line_now(void)
+{
+	return (struct xfer_line){
+		.read = xfer_line_read,
+		.write = xfer_line_write,
+		.paced = !line_on_uart || settings.line_flow == FLOW_RTS_CTS,
+	};
+}
 
 static void
 send_to_host(const char *bytes, size_t len, void *ctx)
@@ -2030,10 +2037,10 @@ start_replay(const char *path)
 /*
  * --- file transfer (xfer_sd.h, lib/ymodem) ----------------------------
  *
- * Tools > Send file / Receive file: YMODEM between the card and the
- * host, which runs lrzsz's `rb` or `sb file`. Either order works: the
- * receiver asks every 3 s for a minute, the sender waits a minute to
- * be asked.
+ * Tools > Send file / Receive file: ZMODEM or YMODEM between the card
+ * and the host, which runs lrzsz's `rz`/`rb` or `sz file`/`sb file`;
+ * whichever it runs is what is spoken (xfer_sd.c). Either order works:
+ * each side keeps asking for about a minute.
  *
  * For as long as it runs the line is the transfer's: app_poll gives
  * the terminal nothing from it, send_to_host sends nothing down it,
@@ -2041,7 +2048,7 @@ start_replay(const char *path)
  * (the host is told). Progress is the status line's standing text
  * (show_state); the outcome is a status message.
  *
- * YMODEM needs all eight bits: a UART set to fewer can't carry it, so
+ * Both protocols need all eight bits: a UART set to fewer can't carry it, so
  * that is refused here rather than failing a minute later.
  */
 static bool
@@ -2064,8 +2071,9 @@ static void
 start_send(const char *path)
 {
 	char error[48], text[96];
+	struct xfer_line with = xfer_line_now();
 
-	if (!xfer_sd_send(&xfer_line, path, now_ms(), error, sizeof(error)))
+	if (!xfer_sd_send(&with, path, now_ms(), error, sizeof(error)))
 	{
 		snprintf(text, sizeof(text), "Send: %s", error);
 		term_status_message(&term, text, now_ms());
@@ -2078,8 +2086,9 @@ static void
 start_receive(void)
 {
 	char error[48], text[96];
+	struct xfer_line with = xfer_line_now();
 
-	if (!xfer_sd_receive(&xfer_line, now_ms(), error, sizeof(error)))
+	if (!xfer_sd_receive(&with, now_ms(), error, sizeof(error)))
 	{
 		snprintf(text, sizeof(text), "Receive: %s", error);
 		term_status_message(&term, text, now_ms());

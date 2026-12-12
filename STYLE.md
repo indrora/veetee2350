@@ -73,7 +73,7 @@ parallel one.
 Every public symbol starts with its module's prefix (`video_`, `usbio_`,
 `serial_`,
 `flashcfg_`, `board_`, `term_`, `render_`, `grid_`, `font_`, `keys_`,
-`settings_`, `setup_`, `about_`, `ymodem_`).
+`settings_`, `setup_`, `about_`, `ymodem_`, `zmodem_`).
 
 ## 4. Project layout and layering
 
@@ -87,6 +87,7 @@ lib/term/       escape-sequence handling (libvterm state) -> cell grid model
 lib/sixel/      streaming Sixel decoder (pure, no allocation, host-testable)
 lib/qoi/        streaming QOI image encoder (pure, host-testable)
 lib/ymodem/     YMODEM file transfer state machine (pure, host-testable)
+lib/zmodem/     ZMODEM file transfer state machine (pure, host-testable)
 lib/edid/       monitor EDID + CTA-861 parser (pure, host-testable)
 lib/videomode/  video mode list: fixed + generated for the monitor (pure)
 lib/render/     cell grid + font -> scanlines (pure, host-testable)

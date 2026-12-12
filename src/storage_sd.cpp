@@ -191,6 +191,16 @@ storage_size(int handle)
 }
 
 extern "C" bool
+storage_seek(int handle, long pos)
+{
+	FsFile *file = file_for(handle);
+
+	board_activity();
+	return file != nullptr && pos >= 0 &&
+	    file->seekSet(static_cast<uint64_t>(pos));
+}
+
+extern "C" bool
 storage_close(int handle)
 {
 	board_activity();

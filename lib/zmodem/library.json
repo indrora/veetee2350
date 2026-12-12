@@ -1,0 +1,5 @@
+{
+  "name": "zmodem",
+  "version": "0.1.0",
+  "description": "ZMODEM file transfer state machine (pure, no allocation)"
+}

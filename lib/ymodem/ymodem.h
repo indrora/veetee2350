@@ -115,6 +115,13 @@ struct ymodem {
 	long		done;		/* bytes of it acknowledged */
 	unsigned	files;		/* files finished this batch */
 	const char	*error;		/* why FAILED; "" otherwise */
+	/*
+	 * There really is a YMODEM program at the other end: a header
+	 * block arrived whole (receiving), or it asked with 'C'
+	 * (sending). The app starts YMODEM and ZMODEM together and keeps
+	 * whichever is being spoken to (lib/zmodem has the same flag).
+	 */
+	bool		engaged;
 
 	/* The module's. */
 	struct ymodem_io io;

@@ -197,6 +197,7 @@ begin(struct ymodem *ym, const struct ymodem_io *io, bool sending)
 	ym->done = 0;
 	ym->files = 0;
 	ym->error = "";
+	ym->engaged = false;
 	ym->io = *io;
 	ym->parse = PARSE_IDLE;
 	ym->expected = 0;
@@ -268,6 +269,7 @@ rx_header(struct ymodem *ym, uint32_t now_ms)
 		rx_error(ym, now_ms);
 		return;
 	}
+	ym->engaged = true;
 	if (text[0] == '\0') {
 		/* The empty header: the batch is over. */
 		queue(ym, ACK);
@@ -571,6 +573,7 @@ tx_byte(struct ymodem *ym, uint8_t byte, uint32_t now_ms)
 	switch (ym->phase) {
 	case TX_WAIT_HOST:
 		if (byte == WANT_CRC) {
+			ym->engaged = true;
 			tx_header(ym, false);
 			ym->phase = TX_HEADER_ACK;
 		}

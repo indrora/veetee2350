@@ -1,14 +1,43 @@
 /*
- * xfer_sd.c — YMODEM transfers to and from the SD card (xfer_sd.h).
+ * xfer_sd.c — YMODEM and ZMODEM transfers to and from the SD card
+ * (xfer_sd.h).
  *
  * One transfer at a time, one file open at a time: a storage handle,
- * the lib/ymodem state (about 1.1 KiB, static) and the line the app
- * lent us. Core 0, main loop only.
+ * the two protocols' states (lib/ymodem about 1.1 KiB, lib/zmodem
+ * about 3.5 KiB, static) and the line the app lent us. Core 0, main
+ * loop only.
  *
- * Why the card writes are not buffered here: a YMODEM block is not
- * acknowledged until file_write returns, and the sender sends nothing
- * until it is. So a slow write (a FAT cluster allocation: tens of
- * milliseconds) simply delays the ACK; there is nothing to overrun.
+ * --- which protocol ------------------------------------------------------
+ *
+ * Nobody is asked. Both machines are started and both listen until one
+ * of them hears its own kind (its `engaged` flag); the other is then
+ * dropped where it stands, without a word to the host. This works
+ * because the two openings cannot be mistaken for each other:
+ *
+ *   Receiving, we say 'C' (YMODEM) and a ZRINIT header (ZMODEM). `sb`
+ *   waits for a 'C' and ignores the header -- it is lowercase hex with
+ *   one CAN in it, and a cancel needs two together. `sz` waits for the
+ *   header and ignores the 'C'. What comes back is a YMODEM block 0 or
+ *   a ZMODEM header, each with a CRC the other machine can't be fooled
+ *   by.
+ *
+ *   Sending, YMODEM says nothing until asked ('C' from `rb`), and
+ *   ZMODEM says ZRQINIT, which makes a waiting `rz` repeat its ZRINIT
+ *   at once (and which `rb` counts as one bad block and asks again).
+ *
+ * Neither machine touches the file until it is engaged, so the one
+ * handle is never shared.
+ *
+ * --- the card ------------------------------------------------------------
+ *
+ * Writes are not buffered here. YMODEM does not acknowledge a block
+ * until file_write returns, so a slow write (a FAT cluster allocation:
+ * tens of milliseconds) only delays the ACK. ZMODEM streams, and what
+ * arrives during a write waits in the line's own buffers: on USB the
+ * host is held off, on a UART with RTS/CTS likewise. A UART with no
+ * flow control has only its receive ring, so there the sender is given
+ * a window (XFER_WINDOW) and stops for our ZACK that often; if the ring
+ * overflows anyway the CRC says so and ZRPOS gets the bytes again.
  * storage_close flushes at the end of each file.
  */
 #include <stdio.h>
@@ -17,20 +46,35 @@
 #include "storage.h"
 #include "xfer_sd.h"
 #include "ymodem.h"
+#include "zmodem.h"
+
+static_assert(YMODEM_NAME_MAX == ZMODEM_NAME_MAX);
 
 /* Most line bytes taken per poll: keeps one turn of the main loop to a
- * block or so, so the keyboard (Esc) and the watchdog get their turn
- * even on a line that never pauses. */
+ * couple of blocks, so the keyboard (Esc) and the watchdog get their
+ * turn even on a line that never pauses. */
 #define POLL_BYTES	2048
+/*
+ * ZMODEM receive on a line that can't hold the sender off: bytes it
+ * may send before waiting for a ZACK. One subpacket, so at most 1 KiB
+ * (plus escapes) is ever in flight while the card is busy.
+ */
+#define XFER_WINDOW	1024
 
 static struct ymodem ymodem;
+static struct zmodem zmodem;
 static struct xfer_line line;
 static int handle = -1;
 static bool active;
-/* After the protocol has ended: the last control bytes are still
- * leaving, and the line stays ours until they have. */
+static bool sending;
+/* Which machines are still in it. Both, until one is engaged. */
+static bool ymodem_in, zmodem_in;
+/* After the protocol has ended: the last bytes are still leaving, and
+ * the line stays ours until they have. */
 static bool finishing;
 
+/* The file callbacks: the same functions serve both protocols (their
+ * io structs differ only by ZMODEM's seek). */
 static size_t
 io_send(const uint8_t *bytes, size_t len, void *ctx)
 {
@@ -75,7 +119,14 @@ io_read(uint8_t *buf, size_t len, void *ctx)
 	return storage_read(handle, buf, len);
 }
 
-static const struct ymodem_io io = {
+static bool
+io_seek(long pos, void *ctx)
+{
+	(void)ctx;
+	return storage_seek(handle, pos);
+}
+
+static const struct ymodem_io ymodem_io = {
 	.send = io_send,
 	.file_begin = io_begin,
 	.file_write = io_write,
@@ -83,9 +134,18 @@ static const struct ymodem_io io = {
 	.file_read = io_read,
 };
 
+static const struct zmodem_io zmodem_io = {
+	.send = io_send,
+	.file_begin = io_begin,
+	.file_write = io_write,
+	.file_end = io_end,
+	.file_read = io_read,
+	.file_seek = io_seek,
+};
+
 /*
  * What is already waiting on the line was meant for the terminal (the
- * echo of the `rb` the user just typed, a prompt): not protocol. Throw
+ * echo of the `rz` the user just typed, a prompt): not protocol. Throw
  * it away so a stray 'C' or CAN in it can't start or stop anything.
  * Bounded, in case the host never stops talking.
  */
@@ -96,6 +156,15 @@ drain_line(void)
 
 	for (int i = 0; i < 64 && line.read(discard, sizeof(discard)) > 0; i++)
 		;
+}
+
+static void
+started(bool is_sending)
+{
+	active = true;
+	sending = is_sending;
+	ymodem_in = zmodem_in = true;
+	finishing = false;
 }
 
 bool
@@ -109,9 +178,10 @@ xfer_sd_receive(const struct xfer_line *with, uint32_t now_ms, char *error,
 	}
 	line = *with;
 	drain_line();
-	ymodem_receive_start(&ymodem, &io, now_ms);
-	active = true;
-	finishing = false;
+	zmodem_receive_start(&zmodem, &zmodem_io,
+	    line.paced ? 0 : XFER_WINDOW, now_ms);
+	ymodem_receive_start(&ymodem, &ymodem_io, now_ms);
+	started(false);
 	return true;
 }
 
@@ -119,7 +189,8 @@ bool
 xfer_sd_send(const struct xfer_line *with, const char *path,
     uint32_t now_ms, char *error, size_t error_len)
 {
-	const char *name = strrchr(path, '/');
+	const char *slash = strrchr(path, '/');
+	const char *name = slash != nullptr ? slash + 1 : path;
 	long size;
 
 	if (!storage_mount() ||
@@ -136,10 +207,9 @@ xfer_sd_send(const struct xfer_line *with, const char *path,
 	}
 	line = *with;
 	drain_line();
-	ymodem_send_start(&ymodem, &io, name != nullptr ? name + 1 : path,
-	    size, now_ms);
-	active = true;
-	finishing = false;
+	zmodem_send_start(&zmodem, &zmodem_io, name, size, now_ms);
+	ymodem_send_start(&ymodem, &ymodem_io, name, size, now_ms);
+	started(true);
 	return true;
 }
 
@@ -152,8 +222,39 @@ xfer_sd_active(void)
 void
 xfer_sd_cancel(void)
 {
-	if (active)
-		ymodem_cancel(&ymodem, "cancelled");
+	if (!active)
+		return;
+	/* One cancel run does for both: eight CANs stop either kind. */
+	if (zmodem_in)
+		zmodem_cancel(&zmodem, "cancelled");
+	if (ymodem_in) {
+		if (zmodem_in)
+			ymodem_in = false;	/* silently: ZMODEM said it */
+		else
+			ymodem_cancel(&ymodem, "cancelled");
+	}
+}
+
+/*
+ * Hand line bytes to whoever is still in it, ZMODEM first, and settle
+ * the protocol the moment one is engaged. Bytes after that point in
+ * the same chunk were already offered to the winner only if it is
+ * ZMODEM; if YMODEM wins, it gets the whole chunk, which is right: it
+ * is YMODEM's.
+ */
+static void
+feed(const uint8_t *bytes, size_t count, uint32_t now_ms)
+{
+	if (zmodem_in) {
+		zmodem_feed(&zmodem, bytes, count, now_ms);
+		if (zmodem.engaged)
+			ymodem_in = false;
+	}
+	if (ymodem_in) {
+		ymodem_feed(&ymodem, bytes, count, now_ms);
+		if (ymodem.engaged)
+			zmodem_in = false;
+	}
 }
 
 enum xfer_state
@@ -161,6 +262,7 @@ xfer_sd_poll(uint32_t now_ms)
 {
 	uint8_t bytes[256];
 	size_t taken = 0;
+	bool running = false, drained = true;
 
 	if (!active)
 		return XFER_IDLE;
@@ -169,15 +271,21 @@ xfer_sd_poll(uint32_t now_ms)
 
 		if (count == 0)
 			break;
-		ymodem_feed(&ymodem, bytes, count, now_ms);
+		feed(bytes, count, now_ms);
 		taken += count;
-		if (ymodem.status != YMODEM_ACTIVE)
-			break;
 	}
-	if (ymodem_poll(&ymodem, now_ms) == YMODEM_ACTIVE)
+	if (zmodem_in) {
+		running |= zmodem_poll(&zmodem, now_ms) == ZMODEM_ACTIVE;
+		drained &= zmodem_drained(&zmodem);
+	}
+	if (ymodem_in) {
+		running |= ymodem_poll(&ymodem, now_ms) == YMODEM_ACTIVE;
+		drained &= ymodem_drained(&ymodem);
+	}
+	if (running)
 		return XFER_RUNNING;
 	finishing = true;
-	if (!ymodem_drained(&ymodem))
+	if (!drained)
 		return XFER_RUNNING;	/* the last ACK, or the CANs */
 	/* The file we were sending; a received one closed in io_end. */
 	if (handle >= 0) {
@@ -204,31 +312,48 @@ format_size(long bytes, char *out, size_t len)
 void
 xfer_sd_describe(char *out, size_t len)
 {
-	const char *verb = ymodem.sending ? "Send" : "Receive";
-	char done[12], size[12];
+	const char *verb = sending ? "Send" : "Receive";
+	/* The protocol in use, or with both still in, ZMODEM's view:
+	 * neither has anything to show yet. */
+	bool z = zmodem_in;
+	bool failed = z ? zmodem.status == ZMODEM_FAILED :
+	    ymodem.status == YMODEM_FAILED;
+	bool done = z ? zmodem.status == ZMODEM_DONE :
+	    ymodem.status == YMODEM_DONE;
+	const char *name = z ? zmodem.name : ymodem.name;
+	const char *error = z ? zmodem.error : ymodem.error;
+	long size = z ? zmodem.size : ymodem.size;
+	long moved = z ? zmodem.done : ymodem.done;
+	unsigned files = z ? zmodem.files : ymodem.files;
+	bool undecided = zmodem_in && ymodem_in;
+	char moved_text[12], size_text[12];
 
-	if (ymodem.status == YMODEM_FAILED) {
-		snprintf(out, len, "%s failed: %s", verb, ymodem.error);
-	} else if (ymodem.status == YMODEM_DONE) {
-		if (ymodem.sending)
-			snprintf(out, len, "Sent %.32s", ymodem.name);
-		else if (ymodem.files == 1)
-			snprintf(out, len, "Received %.32s", ymodem.name);
+	if (failed && undecided && !zmodem.engaged) {
+		/* Nobody answered either of us. */
+		snprintf(out, len, "%s failed: the host %s (run %s)", verb,
+		    sending ? "never asked" : "sent nothing",
+		    sending ? "rz or rb" : "sz or sb");
+	} else if (failed) {
+		snprintf(out, len, "%s failed: %s", verb, error);
+	} else if (done) {
+		if (sending)
+			snprintf(out, len, "Sent %.32s", name);
+		else if (files == 1)
+			snprintf(out, len, "Received %.32s", name);
 		else
-			snprintf(out, len, "Received %u files", ymodem.files);
-	} else if (ymodem.name[0] == '\0' ||
-	    (ymodem.sending && ymodem.done == 0)) {
+			snprintf(out, len, "Received %u files", files);
+	} else if (undecided || (!sending && name[0] == '\0')) {
 		snprintf(out, len, "%s: waiting for the host (%s)  Esc: cancel",
-		    verb, ymodem.sending ? "rb" : "sb file");
+		    verb, sending ? "rz or rb" : "sz or sb");
 	} else {
-		format_size(ymodem.done, done, sizeof(done));
-		if (ymodem.size >= 0) {
-			format_size(ymodem.size, size, sizeof(size));
-			snprintf(out, len, "%s %.24s %s/%s", verb, ymodem.name,
-			    done, size);
+		format_size(moved, moved_text, sizeof(moved_text));
+		if (size >= 0) {
+			format_size(size, size_text, sizeof(size_text));
+			snprintf(out, len, "%s %.24s %s/%s  %s", verb, name,
+			    moved_text, size_text, z ? "Z" : "Y");
 		} else {
-			snprintf(out, len, "%s %.24s %s", verb, ymodem.name,
-			    done);
+			snprintf(out, len, "%s %.24s %s  %s", verb, name,
+			    moved_text, z ? "Z" : "Y");
 		}
 	}
 }

@@ -57,5 +57,10 @@ fetched code keeps its own licence, listed in `THIRD_PARTY.md`.
    (2026-12-11): no name, no length, padded files.* Checksum and CRC, 128 and 1K blocks, YMODEM
    batch header (name, size). A transfer owns the line: the screen
    shows progress in the status line (or a SET-UP-style box).
-7. **ZMODEM.** Licence check, port, auto-start detection in the byte
-   pre-pass.
+7. **ZMODEM.** *Done in-tree instead of the NuttX port (the user's
+   call, 2026-12-11): `lib/zmodem`, poll-driven like `lib/ymodem`, where
+   NuttX's is written around blocking POSIX I/O. Send and Receive start
+   both protocols and keep whichever the host answers. Not done:
+   auto-start on `sz`/`rz`'s ZRQINIT/ZRINIT in the byte pre-pass, and
+   resuming a broken transfer.* Licence check, port, auto-start
+   detection in the byte pre-pass.
