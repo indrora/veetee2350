@@ -2076,9 +2076,13 @@ start_send(const char *path)
 	if (!xfer_sd_send(&with, path, now_ms(), error, sizeof(error)))
 	{
 		snprintf(text, sizeof(text), "Send: %s", error);
+		if (VEETEE_DEBUG_BUILD)
+			usbio_printf("[xfer] %s\r\n", text);
 		term_status_message(&term, text, now_ms());
 		return;
 	}
+	if (VEETEE_DEBUG_BUILD)
+		usbio_printf("[xfer] send started: %s\r\n", path);
 	show_state();
 }
 
@@ -2091,9 +2095,13 @@ start_receive(void)
 	if (!xfer_sd_receive(&with, now_ms(), error, sizeof(error)))
 	{
 		snprintf(text, sizeof(text), "Receive: %s", error);
+		if (VEETEE_DEBUG_BUILD)
+			usbio_printf("[xfer] %s\r\n", text);
 		term_status_message(&term, text, now_ms());
 		return;
 	}
+	if (VEETEE_DEBUG_BUILD)
+		usbio_printf("[xfer] receive started\r\n");
 	show_state();
 }
 
@@ -3588,6 +3596,9 @@ void app_poll(void)
 		char outcome[STATUS_TEXT_MAX];
 
 		xfer_sd_describe(outcome, sizeof(outcome));
+		/* For the automation (tools/sendkeys.py 'wait:\[xfer\]'). */
+		if (VEETEE_DEBUG_BUILD)
+			usbio_printf("[xfer] %s\r\n", outcome);
 		term_status_message(&term, outcome, now_ms());
 		show_state();
 	}

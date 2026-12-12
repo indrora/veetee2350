@@ -38,13 +38,10 @@ static const char *const tool_names[TOOL_COUNT] = {
 bool
 tool_ready(enum tool tool)
 {
-	switch (tool) {
-	case TOOL_SEND:
-	case TOOL_RECEIVE:
-		return false;	/* phase H steps still to come */
-	default:
-		return (unsigned)tool < TOOL_COUNT;
-	}
+	/* All of them, since file transfer was built (src/xfer_sd.c);
+	 * the function stays for the next tool that is named before it
+	 * exists. */
+	return (unsigned)tool < TOOL_COUNT;
 }
 
 const char *
