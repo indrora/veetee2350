@@ -1102,14 +1102,16 @@ test_hotkey_slots(void)
 		TEST_ASSERT_EQUAL_PTR(&settings.hotkeys[slot],
 		    settings_hotkey(&settings, (enum tool)tool));
 	}
+	/* Slot 8 was Receive file's and is free; no other may be, and
+	 * none may be shared. */
 	for (unsigned slot = 0; slot < HOTKEY_SLOTS; slot++)
-		TEST_ASSERT_EQUAL_MESSAGE(1, used[slot], "a slot shared or lost");
+		TEST_ASSERT_EQUAL_MESSAGE(slot == 8 ? 0 : 1, used[slot],
+		    "a slot shared or lost");
 	/* As stored since version 10, wherever the tools are listed. */
 	TEST_ASSERT_EQUAL(0, tool_hotkey_slot(TOOL_MENU));
-	TEST_ASSERT_EQUAL(8, tool_hotkey_slot(TOOL_RECEIVE));
+	TEST_ASSERT_EQUAL(7, tool_hotkey_slot(TOOL_FILES));	/* was Send */
 	TEST_ASSERT_EQUAL(9, tool_hotkey_slot(TOOL_CLEAR));
 	TEST_ASSERT_EQUAL(11, tool_hotkey_slot(TOOL_HARD_RESET));
-	TEST_ASSERT_EQUAL(TOOL_NO_HOTKEY, tool_hotkey_slot(TOOL_FILES));
 	TEST_ASSERT_EQUAL(TOOL_NO_HOTKEY, tool_hotkey_slot(TOOL_ABOUT));
 	TEST_ASSERT_EQUAL(TOOL_NO_HOTKEY, tool_hotkey_slot(TOOL_COUNT));
 }

@@ -1,6 +1,6 @@
 /*
  * xfer_sd.h — file transfers between the host and the SD card
- * (app-private): Tools > Send file, Receive file.
+ * (app-private): the file manager's send and receive (Tools > Files).
  *
  * The protocols are lib/zmodem's and lib/ymodem's, and the host picks:
  * it runs lrzsz's `sz file...` or `sb file...` for us to receive, `rz`
@@ -10,9 +10,9 @@
  * line on the other, through the two functions the app hands in --
  * the line is the app's (USB or a UART, src/app.c), not ours.
  *
- * Received files go to the folder the caller names (the user's pick;
- * /download to begin with) under the name the host gives, replacing a
- * file already called that. A transfer that dies leaves
+ * Received files go to the folder the caller names (the one the file
+ * manager is showing) under the name the host gives, replacing a file
+ * already called that. A transfer that dies leaves
  * what had arrived.
  *
  * While a transfer is active the line is its own: the app must not
@@ -27,7 +27,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define XFER_DOWNLOAD_DIR	"/download"	/* where Receive first offers */
 
 /*
  * The line, as the app sees it. `write` returns how many bytes it

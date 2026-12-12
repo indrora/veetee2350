@@ -79,8 +79,6 @@ Host tests: 254, the picker's manager mode among them.
 - The list still stops at 64 entries per folder ("first 64" in the
   title).
 - No recursive delete, no copy, no straight receive.
-- Files has no hotkey: the hotkey table is part of the stored settings
-  record and can't grow in place.
 
 ## Afterwards: where a tool sits is not what it is stored as
 
@@ -92,3 +90,16 @@ array, or `TOOL_NO_HOTKEY`. `settings_hotkey()` hands back the hotkey
 or `nullptr`. The enum is only the menu's order, so Files sits under
 Receive file where it belongs, and the stored record has not moved: on
 hw2 the saved Ctrl+F3 and F12 still do what they did.
+
+## And then there was one
+
+With the manager sending and receiving, Tools > Send file and Receive
+file were two more doors into the same room, each with its own picker
+row. They are gone: the Tools menu has Files, and transfers start
+there. Files took over Send file's hotkey slot, so it can be bound on
+the Hotkeys page (and a key someone had on Send file opens Files);
+Receive file's slot is free for whatever comes next.
+
+Checked again on hw2 after the removal, through Tools > Files: 200 kB
+by ZMODEM (`lsz` in, `lrz` back) and 60 kB by YMODEM (`lsb`, `lrb`),
+both identical.

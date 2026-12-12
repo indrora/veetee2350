@@ -46,9 +46,7 @@ enum tool {
 	TOOL_PRINTER,		/* printer on/off */
 	TOOL_CAPTURE,		/* capture to the card on/off */
 	TOOL_REPLAY,
-	TOOL_SEND,
-	TOOL_RECEIVE,
-	TOOL_FILES,		/* the file manager: no hotkey */
+	TOOL_FILES,		/* the file manager, and file transfer */
 	TOOL_CLEAR,		/* clear the screen, home the cursor */
 	TOOL_SOFT_RESET,	/* DECSTR */
 	TOOL_HARD_RESET,	/* RIS */
@@ -60,9 +58,10 @@ enum tool {
  * stored record's layout: the array sits in the middle of the record,
  * and records upgrade by being a prefix of today's
  * (SETTINGS_UPGRADE_FROM), so it cannot grow without moving every field
- * after it. All twelve are taken. A new tool therefore has no hotkey
- * (TOOL_NO_HOTKEY in the slot table); giving one a hotkey means a new
- * array at the record's end and slots numbered on from here.
+ * after it. One is free (see hotkey_slots in settings.c); past that a
+ * new tool has no hotkey (TOOL_NO_HOTKEY in the slot table) unless a
+ * new array is added at the record's end, with slots numbered on from
+ * here.
  */
 #define HOTKEY_SLOTS	12	/* as stored since version 10 */
 /* tool_hotkey_slot() of a tool that has, and can have, no hotkey. */

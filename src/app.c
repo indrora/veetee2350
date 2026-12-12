@@ -1994,7 +1994,7 @@ list_entry(const char *name, uint32_t size, bool is_dir,
  * row), and what to do with the answer. open_picker shows it, picker_key_pressed
  * walks the directories and hands the result to `picked`. Each use
  * remembers the folder it was last in, so Replay comes back to
- * /capture and Receive to wherever the last files went.
+ * /capture and the file manager to wherever it was left.
  *
  * To add a use: an enum value, a row, a function taking the path. Not
  * another picker, and not another copy of these two functions.
@@ -2009,15 +2009,11 @@ list_entry(const char *name, uint32_t size, bool is_dir,
 enum picker_use
 {
 	PICK_REPLAY,  /* a file, to play into the terminal */
-	PICK_SEND,	  /* a file, to send to the host */
-	PICK_RECEIVE, /* a folder, for what the host sends */
 	PICK_FILES,	  /* the file manager */
 	PICK_USES
 };
 
 static void start_replay(const char *path);
-static void start_send(const char *path);
-static void start_receive(const char *dir);
 static void files_send(const char *path);
 static void files_send_raw(const char *path);
 static void files_receive(const char *dir);
@@ -2036,21 +2032,6 @@ static struct picker_use_def
 		.wants = {.hint = "Enter: play / open  Del: delete  Esc: close"},
 		.picked = start_replay,
 		.dir = "/capture",
-	},
-	[PICK_SEND] = {
-		.verb = "Send",
-		.wants = {.hint = "Enter: send / open  Del: delete  Esc: close"},
-		.picked = start_send,
-		.dir = XFER_DOWNLOAD_DIR,
-	},
-	[PICK_RECEIVE] = {
-		.verb = "Receive",
-		.wants = {.hint = "Enter: choose / open  Del: delete  Esc: close",
-				  .here = "Save here",
-				  .create = "New folder...",
-				  .folders_only = true},
-		.here = start_receive,
-		.dir = XFER_DOWNLOAD_DIR,
 	},
 	[PICK_FILES] = {
 		.verb = "Files",
@@ -2125,12 +2106,11 @@ start_replay(const char *path)
 /*
  * --- file transfer (xfer_sd.h, lib/ymodem) ----------------------------
  *
- * Tools > Send file / Receive file: ZMODEM or YMODEM between the card
- * and the host, which runs lrzsz's `rz`/`rb` or `sz file`/`sb file`;
- * whichever it runs is what is spoken (xfer_sd.c). Either order works:
- * each side keeps asking for about a minute. Both tools open the picker
- * first ("the picker's uses"): Send for the file, Receive for the
- * folder the files are to land in.
+ * From the file manager (Tools > Files, "the picker's uses"): ZMODEM
+ * or YMODEM between the card and the host, which runs lrzsz's
+ * `rz`/`rb` or `sz file`/`sb file`; whichever it runs is what is spoken
+ * (xfer_sd.c). Either order works: each side keeps asking for about a
+ * minute. Or a file sent straight, with no protocol at all.
  *
  * For as long as it runs the line is the transfer's: app_poll gives
  * the terminal nothing from it, send_to_host sends nothing down it,
@@ -2180,13 +2160,7 @@ send_file(const char *path, bool straight)
 	show_state();
 }
 
-static void
-start_send(const char *path)
-{
-	send_file(path, false);
-}
-
-/* Receive into `dir`, the folder the picker was asked for. */
+/* Receive into `dir`, the folder the file manager is showing. */
 static void
 start_receive(const char *dir)
 {
@@ -2207,9 +2181,9 @@ start_receive(const char *dir)
 }
 
 /*
- * The file manager's three ways into a transfer. Tools > Send and
- * Receive ask xfer_line_ok before the picker opens; here the picker is
- * already open when the user decides, so it is asked now.
+ * The file manager's three ways into a transfer, and the only ways
+ * there are. The picker is already open when the user decides, so the
+ * line is checked (xfer_line_ok) now, not when the tool was chosen.
  */
 static void
 files_send(const char *path)
@@ -2690,8 +2664,6 @@ open_menu(void)
 	available[TOOL_CLEAR] = true;
 	available[TOOL_SOFT_RESET] = true;
 	available[TOOL_HARD_RESET] = true;
-	available[TOOL_SEND] = card;
-	available[TOOL_RECEIVE] = card;
 	/* Not over a replay: it feeds the terminal, which About parks. */
 	available[TOOL_ABOUT] = !replay_sd_active();
 	available[TOOL_FILES] = card;
@@ -2720,8 +2692,6 @@ tool_needs_card(enum tool tool)
 	case TOOL_PRINTER:
 	case TOOL_CAPTURE:
 	case TOOL_REPLAY:
-	case TOOL_SEND:
-	case TOOL_RECEIVE:
 	case TOOL_FILES:
 		return true;
 	default:
@@ -2784,25 +2754,6 @@ run_tool(enum tool tool)
 		else
 		{
 			open_picker(PICK_REPLAY, nullptr);
-		}
-		break;
-	case TOOL_SEND:
-		if (xfer_line_ok("Send"))
-			open_picker(PICK_SEND, nullptr);
-		break;
-	case TOOL_RECEIVE:
-		if (xfer_line_ok("Receive"))
-		{
-			/*
-			 * Asked where to save, starting at /download -- made
-			 * if it isn't there, so that Enter straight away is
-			 * the old behaviour -- or wherever the last ones went.
-			 */
-			if (strcmp(picker_uses[PICK_RECEIVE].dir,
-					   XFER_DOWNLOAD_DIR) == 0 &&
-				storage_mount())
-				(void)storage_mkdir(XFER_DOWNLOAD_DIR);
-			open_picker(PICK_RECEIVE, nullptr);
 		}
 		break;
 	case TOOL_CLEAR:

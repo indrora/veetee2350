@@ -62,27 +62,28 @@
   that needs no hotkey goes anywhere in `enum tool` (menu order) with
   `TOOL_NO_HOTKEY` in `hotkey_slots` (`lib/setup/settings.c`), which leaves the
   settings record alone.
-- File transfer (Tools > Send file / Receive file): ZMODEM and YMODEM,
-  no bare XMODEM (the user's call). Protocols in `lib/zmodem` and
+- File transfer is the file manager's (Tools > Files; there is no
+  separate Send or Receive tool): ZMODEM and YMODEM, no bare XMODEM (the
+  user's call), plus a straight send. Protocols in `lib/zmodem` and
   `lib/ymodem` (pure, poll-driven: nothing may block the main loop),
   card and line glue in `src/xfer_sd.c`, which starts both and keeps
   whichever the host answers: no setting. While `xfer_sd_active()` the
   line is the transfer's: don't feed the terminal from it or write to
-  it. Host side is lrzsz (`sz`/`sb file` to the card's /download,
-  `rz`/`rb` from it). No ZMODEM auto-start yet: the user picks the tool.
+  it. Host side is lrzsz (`sz`/`sb file` into the folder shown,
+  `rz`/`rb` for the file under the cursor). No ZMODEM auto-start yet.
 - One file picker (`lib/setup/picker`), told what a caller wants by a
   `struct picker_wants` (folder row, new-folder row, files or not,
   rename, a second hint line, one extra key). It never touches the
   card: it returns `PICKER_CREATE` / `_DELETE` / `_RENAME` / `_OTHER`
   and `src/app.c` calls `storage_mkdir` / `_remove` / `_rename`.
   Anything that asks the user for a place on the card is a row of
-  `picker_uses` in `src/app.c` (Replay, Send, Receive's "where to
-  save", and the file manager): add a row, never a second picker or a
+  `picker_uses` in `src/app.c` (Replay and the file manager): add a row, never a second picker or a
   copy of `open_picker` / `picker_key_pressed`.
 - File manager (Tools > Files, devlog 055) is that picker's `PICK_FILES`
   row: Enter sends (Z/YMODEM), S sends straight (`xfer_sd_send_raw`, no
   protocol), R renames by whole path (so it moves too), Del deletes,
-  first row receives into the folder shown. `TOOL_FILES` has no hotkey.
+  first row receives into the folder shown. Its hotkey slot is 7, which
+  was Send file's; slot 8 (Receive file's) is free.
   Delete and rename are refused while any file is open (capture on).
 - Fonts: edit `tools/fonts.toml`, then `cd tools && uv run ttf2psf.py`
   regenerates `fonts/psf/` and `lib/font/fonts_builtin.c`.

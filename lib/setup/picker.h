@@ -2,8 +2,8 @@
  * picker.h — THE file picker: one directory of the SD card in a box
  * over the screen, Up/Down to choose, Enter to open a directory or take
  * a file. Everything that asks the user for a place on the card goes
- * through this one: "Replay file..." and "Send file..." take a file,
- * "Receive file..." takes a folder. A new use is a new caller (and a
+ * through this one: "Replay file..." takes a file, "Files..." is the
+ * file manager. A new use is a new caller (and a
  * row in src/app.c's picker_uses), not a new picker.
  *
  * Choosing a folder is the same box with two differences, both decided

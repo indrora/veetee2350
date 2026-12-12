@@ -59,13 +59,18 @@ static const int8_t hotkey_slots[TOOL_COUNT] = {
 	[TOOL_PRINTER] = 4,
 	[TOOL_CAPTURE] = 5,
 	[TOOL_REPLAY] = 6,
-	[TOOL_SEND] = 7,
-	[TOOL_RECEIVE] = 8,
+	/*
+	 * 7 was "Send file..." and 8 "Receive file...", until the file
+	 * manager did both. Files has Send's slot, so a key someone bound
+	 * to Send file now opens the place files are sent from. 8 is
+	 * free: a record may hold a key there that nothing answers to,
+	 * so whatever takes it over inherits that key.
+	 */
+	[TOOL_FILES] = 7,
 	[TOOL_CLEAR] = 9,
 	[TOOL_SOFT_RESET] = 10,
 	[TOOL_HARD_RESET] = 11,
 	[TOOL_ABOUT] = TOOL_NO_HOTKEY,
-	[TOOL_FILES] = TOOL_NO_HOTKEY,
 };
 
 int
