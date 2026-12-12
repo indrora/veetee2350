@@ -2495,7 +2495,7 @@ open_about(void)
 	snprintf(about_facts[0], ABOUT_FACT_MAX, "VeeTee 2350 by @indrora");
 	snprintf(about_facts[1], ABOUT_FACT_MAX, "%s", VEETEE_REPO);
 	snprintf(about_facts[2], ABOUT_FACT_MAX, "%s build %s",
-			 VEETEE_BUILD_KIND, build_id);
+			 VEETEE_FULL_BUILD_KIND, build_id);
 	//snprintf(about_facts[2], ABOUT_FACT_MAX, "%s", machine.name);
 	snprintf(about_facts[3], ABOUT_FACT_MAX, " built %s", __DATE__ " " __TIME__);
 	in_about = true;

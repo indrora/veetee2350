@@ -43,8 +43,17 @@
 /* Where the source lives, as the About screen prints it (40 columns). */
 #define VEETEE_REPO		"github.com/indrora/veetee2350"
 
-/* "release" or "debug", for people (the About screen). */
-#define VEETEE_BUILD_KIND	(VEETEE_DEBUG_BUILD ? "debug" : "release")
+#if VEETEE_DEBUG_BUILD
+#define VEETEE_BUILD_KIND	"debug"
+#else
+#define VEETEE_BUILD_KIND	"release"
+#endif
+#ifdef VEETEE_NO_STORAGE
+#define VEETEE_BUILD_VARIANT	"-NDB"
+#else
+#define VEETEE_BUILD_VARIANT	""
+#endif
+#define VEETEE_FULL_BUILD_KIND	VEETEE_BUILD_KIND VEETEE_BUILD_VARIANT
 
 /*
  * The commit this was built from: `git describe --always --dirty=+`, so
