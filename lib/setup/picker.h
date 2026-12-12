@@ -31,6 +31,20 @@
  * and the caller removes picker_path() of `selected` and lists the
  * folder again; any other key forgets the question.
  *
+ * The file manager (Tools > Files) is this picker with everything asked
+ * for at once, in a struct picker_wants: the folder row ("Receive files
+ * here") with the files still listed, the new-folder row, a second hint
+ * line for the keys that no longer fit on one, `rename`, and `other`.
+ *
+ * Rename is how things move. R on an entry turns its row into a line
+ * holding its whole path, to be edited: change the last part and it is
+ * renamed, change a folder before it and it is moved there. Enter
+ * returns PICKER_RENAME and the caller does it (picker_text() is the
+ * new path, picker_path() of `selected` the old).
+ *
+ * `other` is one more thing to do with a file, the caller's business
+ * entirely: that letter on a file returns PICKER_OTHER.
+ *
  * Layering: pure module (host-testable). The app reads the directory
  * (lib/hal/storage.h) and adds its entries; this sorts, draws and
  * handles keys, and hands the drawing to the renderer as an overlay
@@ -64,7 +78,9 @@
 #define PICKER_NAME	64	/* storage.h's STORAGE_NAME_MAX */
 #define PICKER_COLS	52
 #define PICKER_LIST	16	/* names shown at once */
-#define PICKER_ROWS	(PICKER_LIST + 3)	/* border, hint, list, border */
+#define PICKER_ROWS	(PICKER_LIST + 4)	/* border, 2 hints, list, border */
+/* A path being edited: a folder and a name, each PICKER_NAME at most. */
+#define PICKER_TEXT	(PICKER_NAME * 2)
 
 /*
  * The names of the two entries that aren't on the card: the folder
@@ -81,6 +97,28 @@
 #define PICKER_CLOSE	(-2)
 #define PICKER_CREATE	(-3)	/* a new folder was named: picker_new_path */
 #define PICKER_DELETE	(-4)	/* delete entry `selected`: confirmed */
+#define PICKER_RENAME	(-5)	/* entry `selected` to picker_text() */
+#define PICKER_OTHER	(-6)	/* the caller's key, on file `selected` */
+
+/*
+ * What a caller wants of the picker. Zero is a plain file picker; the
+ * strings are copied.
+ */
+struct picker_wants {
+	const char	*hint;		/* the line under the title */
+	const char	*hint2;		/* a second one, or nullptr */
+	/*
+	 * To be given a folder: the label of the row that means "this
+	 * one" (an entry named PICKER_HERE, first and selected, so Enter
+	 * straight away takes the folder shown). nullptr: no such row.
+	 */
+	const char	*here;
+	/* The label of the row that makes a new folder, or nullptr. */
+	const char	*create;
+	bool		 folders_only;	/* leave the files out */
+	bool		 rename;	/* R edits the entry's path */
+	char		 other;		/* lower case; 0: none */
+};
 
 struct picker_entry {
 	char		 name[PICKER_NAME];
@@ -92,11 +130,16 @@ struct picker {
 	struct box	 box;
 	char		 dir[PICKER_NAME];
 	char		 hint[PICKER_COLS];
-	char		 here[PICKER_COLS];	/* "" : picking a file */
+	char		 hint2[PICKER_COLS];	/* "" : one hint line */
+	char		 here[PICKER_COLS];	/* "" : no "this folder" row */
 	char		 create[PICKER_COLS];	/* "" : no "new folder" row */
+	bool		 folders_only, rename;
+	char		 other;
+	unsigned	 head;		/* hint lines: 1 or 2 */
 	bool		 asking;		/* "delete this?" is up */
 	bool		 naming;		/* typing the new folder's name */
-	char		 new_name[PICKER_NEW_MAX + 1];
+	bool		 renaming;		/* editing the entry's path */
+	char		 text[PICKER_TEXT];	/* what is being typed */
 	unsigned	 count;
 	unsigned	 selected;
 	unsigned	 top;		/* first entry shown */
@@ -107,19 +150,12 @@ struct picker {
 	struct render_overlay overlay;
 };
 
-/*
- * Start a listing of `dir` ("/capture"); "../" comes first unless "/".
- * `here` is nullptr to pick a file. To pick a folder it is the label of
- * the row that means "this one" (an entry named PICKER_HERE, first and
- * selected, so Enter straight away takes the folder shown). `create`
- * (with `here` only) is the label of the row that makes a new folder
- * in `dir`, or nullptr for none.
- */
-void	picker_begin(struct picker *picker, const char *dir, const char *hint,
-	    const char *here, const char *create);
+/* Start a listing of `dir` ("/capture"); "../" comes first unless "/". */
+void	picker_begin(struct picker *picker, const char *dir,
+	    const struct picker_wants *wants);
 
-/* Add an entry; false once full (the rest are dropped). When picking a
- * folder, files are quietly left out. */
+/* Add an entry; false once full (the rest are dropped). With
+ * `folders_only`, files are quietly left out. */
 bool	picker_add(struct picker *picker, const char *name, uint32_t size,
 	    bool dir);
 
@@ -140,6 +176,10 @@ void	picker_show(struct picker *picker, const struct font *font,
  * Del on a real entry asks (PICKER_STAY); then `y` or `Y` returns
  * PICKER_DELETE with `selected` still on it, and anything else, Esc
  * included, only takes the question down.
+ *
+ * With `rename`, R on a real entry starts editing its path; Enter
+ * returns PICKER_RENAME if it is a path and has changed, Esc goes back.
+ * With `other`, that letter on a file returns PICKER_OTHER.
  */
 int	picker_key(struct picker *picker, const struct key_event *key);
 
@@ -149,6 +189,8 @@ const struct picker_entry *picker_entry(const struct picker *picker,
 /* Move the selection (clamped): after a delete has relisted the folder,
  * back to where the user was. */
 void	picker_select(struct picker *picker, unsigned index);
+/* After PICKER_RENAME: the new path. Good until the next picker_begin. */
+const char *picker_text(const struct picker *picker);
 /* After PICKER_CREATE: `dir` joined with the name that was typed. */
 void	picker_new_path(const struct picker *picker, char *path, unsigned len);
 /* Is this entry the folder itself (PICKER_HERE)? */

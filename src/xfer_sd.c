@@ -76,6 +76,20 @@ static bool ymodem_in, zmodem_in;
  * the line stays ours until they have. */
 static bool finishing;
 
+/*
+ * A straight send (xfer_sd_send_raw): no machine at all, only the file
+ * and how far through it the line has taken us. `raw` stays set after
+ * the end so xfer_sd_describe can still say how it went.
+ */
+static bool raw;
+static struct {
+	char	name[YMODEM_NAME_MAX + 1];
+	long	size, moved;
+	uint8_t	chunk[256];	/* read from the card, not yet all sent */
+	size_t	len, off;
+	bool	done, failed, cancelled;
+} straight;
+
 /* The file callbacks: the same functions serve both protocols (their
  * io structs differ only by ZMODEM's seek). */
 static size_t
@@ -165,6 +179,7 @@ static void
 started(bool is_sending)
 {
 	active = true;
+	raw = false;
 	sending = is_sending;
 	ymodem_in = zmodem_in = true;
 	finishing = false;
@@ -222,6 +237,75 @@ xfer_sd_send(const struct xfer_line *with, const char *path,
 }
 
 bool
+xfer_sd_send_raw(const struct xfer_line *with, const char *path,
+    char *error, size_t error_len)
+{
+	const char *slash = strrchr(path, '/');
+	long size;
+
+	if (!storage_mount() ||
+	    (handle = storage_open(path, STORAGE_READ)) < 0) {
+		snprintf(error, error_len, "%s", storage_error());
+		return false;
+	}
+	size = storage_size(handle);
+	line = *with;
+	started(true);
+	ymodem_in = zmodem_in = false;
+	raw = true;
+	memset(&straight, 0, sizeof(straight));
+	snprintf(straight.name, sizeof(straight.name), "%.*s",
+	    YMODEM_NAME_MAX, slash != nullptr ? slash + 1 : path);
+	straight.size = size;
+	return true;
+}
+
+/*
+ * One turn of a straight send: as much of the file as the line will
+ * take, up to POLL_BYTES so the main loop gets its turn. line.write
+ * takes what fits and no more, which is all the pacing there is.
+ */
+static enum xfer_state
+raw_poll(void)
+{
+	uint8_t discard[64];
+	size_t sent = 0;
+
+	/* Echo, a prompt, a complaint: not ours to show, and left unread
+	 * it would all land on the screen at the end. */
+	for (int i = 0; i < 8 && line.read(discard, sizeof(discard)) > 0; i++)
+		;
+	while (!straight.cancelled && sent < POLL_BYTES) {
+		if (straight.off == straight.len) {
+			long got = storage_read(handle, straight.chunk,
+			    sizeof(straight.chunk));
+
+			if (got <= 0) {
+				straight.failed = got < 0;
+				straight.done = got == 0;
+				break;
+			}
+			straight.len = (size_t)got;
+			straight.off = 0;
+		}
+		size_t took = line.write(straight.chunk + straight.off,
+		    straight.len - straight.off);
+
+		straight.off += took;
+		straight.moved += (long)took;
+		sent += took;
+		if (straight.off < straight.len)
+			break;	/* the line is full: next turn */
+	}
+	if (!straight.done && !straight.failed && !straight.cancelled)
+		return XFER_RUNNING;
+	(void)storage_close(handle);
+	handle = -1;
+	active = false;
+	return XFER_FINISHED;
+}
+
+bool
 xfer_sd_active(void)
 {
 	return active;
@@ -232,6 +316,10 @@ xfer_sd_cancel(void)
 {
 	if (!active)
 		return;
+	if (raw) {
+		straight.cancelled = true;	/* nobody to tell */
+		return;
+	}
 	/* One cancel run does for both: eight CANs stop either kind. */
 	if (zmodem_in)
 		zmodem_cancel(&zmodem, "cancelled");
@@ -274,6 +362,8 @@ xfer_sd_poll(uint32_t now_ms)
 
 	if (!active)
 		return XFER_IDLE;
+	if (raw)
+		return raw_poll();
 	while (!finishing && taken < POLL_BYTES) {
 		size_t count = line.read(bytes, sizeof(bytes));
 
@@ -336,6 +426,20 @@ xfer_sd_describe(char *out, size_t len)
 	bool undecided = zmodem_in && ymodem_in;
 	char moved_text[12], size_text[12];
 
+	if (raw) {
+		format_size(straight.moved, moved_text, sizeof(moved_text));
+		format_size(straight.size, size_text, sizeof(size_text));
+		if (straight.cancelled || straight.failed)
+			snprintf(out, len, "Send failed: %s at %s/%s",
+			    straight.cancelled ? "cancelled" : "card error",
+			    moved_text, size_text);
+		else if (straight.done)
+			snprintf(out, len, "Sent %.32s straight", straight.name);
+		else
+			snprintf(out, len, "Send %.24s %s/%s  raw",
+			    straight.name, moved_text, size_text);
+		return;
+	}
 	if (failed && undecided && !zmodem.engaged) {
 		/* Nobody answered either of us. */
 		snprintf(out, len, "%s failed: the host %s (run %s)", verb,

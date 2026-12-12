@@ -50,6 +50,7 @@ enum tool {
 	TOOL_SOFT_RESET,	/* DECSTR */
 	TOOL_HARD_RESET,	/* RIS */
 	TOOL_ABOUT,		/* the About screen: menu only, no hotkey */
+	TOOL_FILES,		/* the file manager: menu only, no hotkey */
 	TOOL_COUNT
 };
 /*

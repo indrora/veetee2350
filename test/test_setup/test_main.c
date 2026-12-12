@@ -1057,6 +1057,18 @@ test_comms_page(void)
 
 static struct picker picker;
 
+/* Begin as the app's simpler uses do: a file picker, or with `here` a
+ * folder picker (no files), `create` adding the new-folder row. */
+static void
+picker_start(const char *dir, const char *hint, const char *here,
+    const char *create)
+{
+	struct picker_wants wants = {.hint = hint, .here = here,
+	    .create = create, .folders_only = here != nullptr};
+
+	picker_begin(&picker, dir, &wants);
+}
+
 static int
 picker_press(enum key_code code)
 {
@@ -1071,7 +1083,7 @@ test_picker(void)
 {
 	char path[PICKER_NAME * 2];
 
-	picker_begin(&picker, "/capture", "Enter: play", nullptr, nullptr);
+	picker_start("/capture", "Enter: play", nullptr, nullptr);
 	TEST_ASSERT_TRUE(picker_add(&picker, "0002.rec", 310, false));
 	TEST_ASSERT_TRUE(picker_add(&picker, "old", 0, true));
 	TEST_ASSERT_TRUE(picker_add(&picker, "0001.REC", 12345, false));
@@ -1098,7 +1110,7 @@ test_picker(void)
 	TEST_ASSERT_EQUAL(PICKER_CLOSE, picker_press(KEY_ESCAPE));
 
 	/* At the root there's no "..", and paths don't double the slash. */
-	picker_begin(&picker, "/", "", nullptr, nullptr);
+	picker_start("/", "", nullptr, nullptr);
 	TEST_ASSERT_TRUE(picker_add(&picker, "capture", 0, true));
 	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
 	TEST_ASSERT_EQUAL(1, picker.count);
@@ -1112,7 +1124,7 @@ test_picker_folder(void)
 {
 	char path[PICKER_NAME * 2];
 
-	picker_begin(&picker, "/download", "Enter: save here", "Save here",
+	picker_start("/download", "Enter: save here", "Save here",
 	    nullptr);
 	TEST_ASSERT_TRUE(picker_add(&picker, "notes.txt", 310, false));
 	TEST_ASSERT_TRUE(picker_add(&picker, "old", 0, true));
@@ -1134,7 +1146,7 @@ test_picker_folder(void)
 	TEST_ASSERT_EQUAL_STRING("/download/Archive", path);
 
 	/* The root can be chosen too, and has no "..". */
-	picker_begin(&picker, "/", "", "Save here", nullptr);
+	picker_start("/", "", "Save here", nullptr);
 	TEST_ASSERT_TRUE(picker_add(&picker, "download", 0, true));
 	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
 	TEST_ASSERT_EQUAL(2, picker.count);
@@ -1142,7 +1154,7 @@ test_picker_folder(void)
 	TEST_ASSERT_EQUAL_STRING("/", path);
 
 	/* A file picker has no such row. */
-	picker_begin(&picker, "/download", "", nullptr, nullptr);
+	picker_start("/download", "", nullptr, nullptr);
 	TEST_ASSERT_TRUE(picker_add(&picker, "notes.txt", 310, false));
 	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
 	TEST_ASSERT_EQUAL(2, picker.count);
@@ -1169,7 +1181,7 @@ test_picker_new_folder(void)
 {
 	char path[PICKER_NAME * 2];
 
-	picker_begin(&picker, "/download", "", "Save here", "New folder...");
+	picker_start("/download", "", "Save here", "New folder...");
 	TEST_ASSERT_TRUE(picker_add(&picker, "old", 0, true));
 	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
 	TEST_ASSERT_EQUAL(4, picker.count);
@@ -1189,11 +1201,11 @@ test_picker_new_folder(void)
 	/* No leading dot or space, none of FAT's forbidden characters;
 	 * Backspace takes the last one; trailing dots and spaces go. */
 	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type(". lo/g:s*x"));
-	TEST_ASSERT_EQUAL_STRING("logsx", picker.new_name);
+	TEST_ASSERT_EQUAL_STRING("logsx", picker.text);
 	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_BACKSPACE));
 	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type(" 2026. ."));
 	TEST_ASSERT_EQUAL(PICKER_CREATE, picker_press(KEY_ENTER));
-	TEST_ASSERT_EQUAL_STRING("logs 2026", picker.new_name);
+	TEST_ASSERT_EQUAL_STRING("logs 2026", picker.text);
 	picker_new_path(&picker, path, sizeof(path));
 	TEST_ASSERT_EQUAL_STRING("/download/logs 2026", path);
 
@@ -1206,20 +1218,21 @@ test_picker_new_folder(void)
 
 	/* At the root the path has one slash; and the name can't outgrow
 	 * what a path may be. */
-	picker_begin(&picker, "/", "", "Save here", "New folder...");
+	picker_start("/", "", "Save here", "New folder...");
 	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
 	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_DOWN));
 	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_ENTER));
 	(void)picker_type("0123456789012345678901234567890123456789");
-	TEST_ASSERT_EQUAL(PICKER_NEW_MAX, strlen(picker.new_name));
+	TEST_ASSERT_EQUAL(PICKER_NEW_MAX, strlen(picker.text));
 	TEST_ASSERT_EQUAL(PICKER_CREATE, picker_press(KEY_ENTER));
 	picker_new_path(&picker, path, sizeof(path));
 	TEST_ASSERT_EQUAL_STRING("/01234567890123456789012345678901", path);
 
-	/* Only a folder picker can have the row. */
-	picker_begin(&picker, "/download", "", nullptr, "New folder...");
+	/* The row doesn't need "here": a file picker may have it too. */
+	picker_start("/download", "", nullptr, "New folder...");
 	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
-	TEST_ASSERT_EQUAL(1, picker.count);
+	TEST_ASSERT_EQUAL(2, picker.count);
+	TEST_ASSERT_EQUAL_STRING(PICKER_NEW, picker.entries[0].name);
 }
 
 /* Delete: asked first, only a typed y is yes, only real entries. */
@@ -1228,7 +1241,7 @@ test_picker_delete(void)
 {
 	char path[PICKER_NAME * 2];
 
-	picker_begin(&picker, "/download", "", "Save here", "New folder...");
+	picker_start("/download", "", "Save here", "New folder...");
 	TEST_ASSERT_TRUE(picker_add(&picker, "old", 0, true));
 	TEST_ASSERT_TRUE(picker_add(&picker, "inbox", 0, true));
 	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
@@ -1261,7 +1274,7 @@ test_picker_delete(void)
 
 	/* Files in a file picker too; and the selection can be put back,
 	 * clamped to what is left. */
-	picker_begin(&picker, "/capture", "", nullptr, nullptr);
+	picker_start("/capture", "", nullptr, nullptr);
 	TEST_ASSERT_TRUE(picker_add(&picker, "a.rec", 1, false));
 	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
 	picker_select(&picker, 9);
@@ -1270,13 +1283,95 @@ test_picker_delete(void)
 	TEST_ASSERT_EQUAL(PICKER_DELETE, picker_type("Y"));
 }
 
+/* The file manager: everything at once, rename by path, the caller's key. */
+static void
+test_picker_manager(void)
+{
+	static const struct picker_wants wants = {
+		.hint = "Enter: send / open   S: send straight",
+		.hint2 = "R: rename / move   Del: delete   Esc: close",
+		.here = "Receive files here", .create = "New folder...",
+		.rename = true, .other = 's',
+	};
+	char path[PICKER_TEXT];
+
+	picker_begin(&picker, "/download", &wants);
+	TEST_ASSERT_TRUE(picker_add(&picker, "notes.txt", 310, false));
+	TEST_ASSERT_TRUE(picker_add(&picker, "old", 0, true));
+	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
+	/* here, new, "..", old/, notes.txt: the files are listed. */
+	TEST_ASSERT_EQUAL(5, picker.count);
+	TEST_ASSERT_EQUAL_STRING("notes.txt", picker.entries[4].name);
+	TEST_ASSERT_EQUAL(5 + 4, picker.overlay.rows);	/* two hint lines */
+
+	/* Neither letter means anything on the rows that aren't files. */
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("rs"));
+	TEST_ASSERT_FALSE(picker.renaming);
+	/* On a folder: no "other", but it can be renamed. */
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_END));
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_UP));
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("s"));
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("R"));
+	TEST_ASSERT_TRUE(picker.renaming);
+	TEST_ASSERT_EQUAL_STRING("/download/old", picker.text);
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_ESCAPE));
+	TEST_ASSERT_FALSE(picker.renaming);
+
+	/* On the file: S is the caller's. */
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_END));
+	TEST_ASSERT_EQUAL(PICKER_OTHER, picker_type("S"));
+	TEST_ASSERT_EQUAL(4, picker.selected);
+
+	/* R: its path, to edit. Enter with nothing changed is nothing. */
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("r"));
+	TEST_ASSERT_EQUAL_STRING("/download/notes.txt", picker.text);
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_ENTER));
+	TEST_ASSERT_FALSE(picker.renaming);
+
+	/* A new last part renames; letters are text now, not commands,
+	 * and a second slash in a row isn't taken. */
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("r"));
+	for (int i = 0; i < 9; i++)
+		TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_BACKSPACE));
+	TEST_ASSERT_EQUAL_STRING("/download/", picker.text);
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("/rs*.txt"));
+	TEST_ASSERT_EQUAL_STRING("/download/rs.txt", picker.text);
+	TEST_ASSERT_EQUAL(PICKER_RENAME, picker_press(KEY_ENTER));
+	TEST_ASSERT_EQUAL_STRING("/download/rs.txt", picker_text(&picker));
+	picker_path(&picker, (int)picker.selected, path, sizeof(path));
+	TEST_ASSERT_EQUAL_STRING("/download/notes.txt", path);
+
+	/* A different folder moves; a trailing slash is dropped; what
+	 * isn't a path from the root is not accepted. */
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("r"));
+	for (int i = 0; i < 19; i++)
+		(void)picker_press(KEY_BACKSPACE);
+	TEST_ASSERT_EQUAL_STRING("", picker.text);
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("notes.txt"));
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_ENTER));
+	TEST_ASSERT_TRUE(picker.renaming);
+	for (int i = 0; i < 9; i++)
+		(void)picker_press(KEY_BACKSPACE);
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("/old/notes.txt/"));
+	TEST_ASSERT_EQUAL(PICKER_RENAME, picker_press(KEY_ENTER));
+	TEST_ASSERT_EQUAL_STRING("/old/notes.txt", picker_text(&picker));
+
+	/* Without `rename` and `other` the letters do nothing. */
+	picker_start("/download", "", nullptr, nullptr);
+	TEST_ASSERT_TRUE(picker_add(&picker, "notes.txt", 310, false));
+	picker_show(&picker, &font, 0xffff, 0x0000, 80, 30);
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_press(KEY_DOWN));
+	TEST_ASSERT_EQUAL(PICKER_STAY, picker_type("rs"));
+	TEST_ASSERT_FALSE(picker.renaming);
+}
+
 /* More entries than fit: the list scrolls, and past 64 they're dropped. */
 static void
 test_picker_long(void)
 {
 	char name[16];
 
-	picker_begin(&picker, "/capture", "", nullptr, nullptr);
+	picker_start("/capture", "", nullptr, nullptr);
 	for (unsigned i = 0; i < 70; i++) {
 		snprintf(name, sizeof(name), "%04u.rec", i);
 		(void)picker_add(&picker, name, i, false);
@@ -1284,7 +1379,7 @@ test_picker_long(void)
 	TEST_ASSERT_TRUE(picker.more);
 	TEST_ASSERT_EQUAL(PICKER_MAX, picker.count);	/* ".." + 63 */
 	picker_show(&picker, &font, 0xffff, 0x0000, 80, 24);
-	TEST_ASSERT_EQUAL(PICKER_ROWS, picker.overlay.rows);
+	TEST_ASSERT_EQUAL(PICKER_LIST + 3, picker.overlay.rows);
 	TEST_ASSERT_EQUAL(0, picker.top);
 	(void)picker_press(KEY_END);
 	TEST_ASSERT_EQUAL(PICKER_MAX - 1, picker.selected);
@@ -1344,6 +1439,7 @@ main(void)
 	RUN_TEST(test_picker_folder);
 	RUN_TEST(test_picker_new_folder);
 	RUN_TEST(test_picker_delete);
+	RUN_TEST(test_picker_manager);
 	RUN_TEST(test_picker_long);
 	RUN_TEST(test_hotkey_matching);
 	RUN_TEST(test_hotkeys_page);

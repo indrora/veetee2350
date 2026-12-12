@@ -85,6 +85,13 @@ bool	storage_mkdir(const char *path);	/* true if it exists after */
  * storage_error() saying which.
  */
 bool	storage_remove(const char *path);
+/*
+ * Rename a file or folder; both are whole paths, so a different folder
+ * in `to` moves it (the folder must exist; nothing is created on the
+ * way, and nothing already called `to` is replaced). Refused, like
+ * storage_remove, while any file is open.
+ */
+bool	storage_rename(const char *from, const char *to);
 
 /*
  * Call `entry` for each file and directory in `dir` (not recursive, in

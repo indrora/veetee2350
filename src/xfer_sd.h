@@ -61,6 +61,16 @@ bool	xfer_sd_receive(const struct xfer_line *line, const char *dir,
 bool	xfer_sd_send(const struct xfer_line *line, const char *path,
 	    uint32_t now_ms, char *error, size_t error_len);
 
+/*
+ * Start sending `path` straight: its bytes down the line as they are,
+ * no protocol, no file name, nothing asked of the host (`cat > file`
+ * with the tty made raw, or a device that just takes bytes). Nothing
+ * checks that they arrive; what the host sends back meanwhile is thrown
+ * away. Ends when the last byte has been handed to the line.
+ */
+bool	xfer_sd_send_raw(const struct xfer_line *line, const char *path,
+	    char *error, size_t error_len);
+
 bool	xfer_sd_active(void);
 
 /*

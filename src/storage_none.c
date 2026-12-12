@@ -111,6 +111,13 @@ storage_remove([[maybe_unused]] const char *path)
 }
 
 bool
+storage_rename([[maybe_unused]] const char *from,
+    [[maybe_unused]] const char *to)
+{
+	return false;
+}
+
+bool
 storage_list([[maybe_unused]] const char *dir, [[maybe_unused]] size_t peek,
     [[maybe_unused]] storage_entry_fn entry, [[maybe_unused]] void *ctx)
 {

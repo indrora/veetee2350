@@ -69,13 +69,20 @@
   line is the transfer's: don't feed the terminal from it or write to
   it. Host side is lrzsz (`sz`/`sb file` to the card's /download,
   `rz`/`rb` from it). No ZMODEM auto-start yet: the user picks the tool.
-- One file picker (`lib/setup/picker`), for files and for folders
-  (`picker_begin`'s `here`; `create` adds a "New folder..." row, and
-  the app, not the picker, makes it on `PICKER_CREATE`; Del asks and
-  returns `PICKER_DELETE`, the app calls `storage_remove`). Anything that asks the user for a place on
-  the card is a row of `picker_uses` in `src/app.c` (Replay, Send,
-  Receive's "where to save"): add a row, never a second picker or a
+- One file picker (`lib/setup/picker`), told what a caller wants by a
+  `struct picker_wants` (folder row, new-folder row, files or not,
+  rename, a second hint line, one extra key). It never touches the
+  card: it returns `PICKER_CREATE` / `_DELETE` / `_RENAME` / `_OTHER`
+  and `src/app.c` calls `storage_mkdir` / `_remove` / `_rename`.
+  Anything that asks the user for a place on the card is a row of
+  `picker_uses` in `src/app.c` (Replay, Send, Receive's "where to
+  save", and the file manager): add a row, never a second picker or a
   copy of `open_picker` / `picker_key_pressed`.
+- File manager (Tools > Files, devlog 055) is that picker's `PICK_FILES`
+  row: Enter sends (Z/YMODEM), S sends straight (`xfer_sd_send_raw`, no
+  protocol), R renames by whole path (so it moves too), Del deletes,
+  first row receives into the folder shown. `TOOL_FILES` has no hotkey.
+  Delete and rename are refused while any file is open (capture on).
 - Fonts: edit `tools/fonts.toml`, then `cd tools && uv run ttf2psf.py`
   regenerates `fonts/psf/` and `lib/font/fonts_builtin.c`.
 - Boot splash: replace `assets/splash.png` (256x256, RGB565; its top-right pixel fills the screen), then

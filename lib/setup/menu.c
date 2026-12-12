@@ -33,6 +33,7 @@ static const char *const tool_names[TOOL_COUNT] = {
 	[TOOL_SOFT_RESET] = "Soft reset",
 	[TOOL_HARD_RESET] = "Hard reset",
 	[TOOL_ABOUT] = "About...",
+	[TOOL_FILES] = "Files...",
 };
 
 bool

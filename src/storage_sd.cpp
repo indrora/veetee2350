@@ -257,6 +257,29 @@ storage_remove(const char *path)
 }
 
 extern "C" bool
+storage_rename(const char *from, const char *to)
+{
+	board_activity();
+	if (!mounted)
+		return false;
+	for (int handle = 0; handle < STORAGE_MAX_OPEN; handle++) {
+		if (files[handle].isOpen()) {
+			last_error = "a file is in use";
+			return false;
+		}
+	}
+	if (volume.exists(to)) {
+		last_error = "that name is taken";
+		return false;
+	}
+	if (volume.rename(from, to))
+		return true;
+	/* What SdFat won't say: most often the folder in `to`. */
+	last_error = "no such folder, or a bad name";
+	return false;
+}
+
+extern "C" bool
 storage_list(const char *dir, size_t peek, storage_entry_fn entry,
     void *ctx)
 {

@@ -1998,37 +1998,77 @@ list_entry(const char *name, uint32_t size, bool is_dir,
  *
  * To add a use: an enum value, a row, a function taking the path. Not
  * another picker, and not another copy of these two functions.
+ *
+ * The file manager (Tools > Files) is the row that asks for all of it:
+ * Enter on a file sends it (ZMODEM or YMODEM, whichever the host
+ * answers), S sends it straight (no protocol), the first row receives
+ * into the folder shown, and New folder, R (rename, which is also
+ * move) and Del do the housekeeping. When a transfer started from it
+ * ends, it comes back (files_return).
  */
 enum picker_use
 {
 	PICK_REPLAY,  /* a file, to play into the terminal */
 	PICK_SEND,	  /* a file, to send to the host */
 	PICK_RECEIVE, /* a folder, for what the host sends */
+	PICK_FILES,	  /* the file manager */
 	PICK_USES
 };
 
 static void start_replay(const char *path);
 static void start_send(const char *path);
 static void start_receive(const char *dir);
+static void files_send(const char *path);
+static void files_send_raw(const char *path);
+static void files_receive(const char *dir);
 
 static struct picker_use_def
 {
-	const char *verb; /* "Replay: no card" */
-	const char *hint;
-	const char *here;	/* nullptr: a file is wanted */
-	const char *create; /* nullptr: no "new folder" row */
-	void (*picked)(const char *path);
+	const char *verb;		   /* "Replay: no card" */
+	struct picker_wants wants; /* what the picker shows and takes */
+	void (*picked)(const char *path);	/* Enter on a file */
+	void (*here)(const char *dir);		/* Enter on wants.here */
+	void (*other)(const char *path);	/* wants.other on a file */
 	char dir[PICKER_NAME]; /* where it opens: where it last was */
 } picker_uses[PICK_USES] = {
-	[PICK_REPLAY] = {"Replay", "Enter: play / open  Del: delete  Esc: close", nullptr,
-					 nullptr, start_replay, "/capture"},
-	[PICK_SEND] = {"Send", "Enter: send / open  Del: delete  Esc: close", nullptr,
-				   nullptr, start_send, XFER_DOWNLOAD_DIR},
-	[PICK_RECEIVE] = {"Receive", "Enter: choose / open  Del: delete  Esc: close",
-					  "Save here", "New folder...", start_receive,
-					  XFER_DOWNLOAD_DIR},
+	[PICK_REPLAY] = {
+		.verb = "Replay",
+		.wants = {.hint = "Enter: play / open  Del: delete  Esc: close"},
+		.picked = start_replay,
+		.dir = "/capture",
+	},
+	[PICK_SEND] = {
+		.verb = "Send",
+		.wants = {.hint = "Enter: send / open  Del: delete  Esc: close"},
+		.picked = start_send,
+		.dir = XFER_DOWNLOAD_DIR,
+	},
+	[PICK_RECEIVE] = {
+		.verb = "Receive",
+		.wants = {.hint = "Enter: choose / open  Del: delete  Esc: close",
+				  .here = "Save here",
+				  .create = "New folder...",
+				  .folders_only = true},
+		.here = start_receive,
+		.dir = XFER_DOWNLOAD_DIR,
+	},
+	[PICK_FILES] = {
+		.verb = "Files",
+		.wants = {.hint = "Enter: send / open   S: send straight",
+				  .hint2 = "R: rename / move   Del: delete   Esc: close",
+				  .here = "Receive files here",
+				  .create = "New folder...",
+				  .rename = true,
+				  .other = 's'},
+		.picked = files_send,
+		.here = files_receive,
+		.other = files_send_raw,
+		.dir = "/",
+	},
 };
 static enum picker_use picker_use; /* what the open picker is for */
+/* A transfer was started from the file manager: show it again after. */
+static bool files_return;
 
 /*
  * Show the picker for `use`, at `dir` or (nullptr) where that use last
@@ -2054,7 +2094,7 @@ open_picker(enum picker_use use, const char *dir)
 	if (dir != def->dir)
 		snprintf(def->dir, sizeof(def->dir), "%s", dir);
 	picker_use = use;
-	picker_begin(&ui.picker, def->dir, def->hint, def->here, def->create);
+	picker_begin(&ui.picker, def->dir, &def->wants);
 	(void)storage_list(def->dir, 0, list_entry, &ui.picker);
 	picker_show(&ui.picker, &term.font, theme_rgb565(term.options.fg_rgb),
 				theme_rgb565(term.options.bg_rgb), term.screen->cols,
@@ -2117,13 +2157,16 @@ xfer_line_ok(const char *what)
 	return false;
 }
 
+/* Send `path`: by protocol, or `straight` (its bytes and no more). */
 static void
-start_send(const char *path)
+send_file(const char *path, bool straight)
 {
 	char error[48], text[96];
 	struct xfer_line with = xfer_line_now();
 
-	if (!xfer_sd_send(&with, path, now_ms(), error, sizeof(error)))
+	if (!(straight ? xfer_sd_send_raw(&with, path, error, sizeof(error))
+				   : xfer_sd_send(&with, path, now_ms(), error,
+								  sizeof(error))))
 	{
 		snprintf(text, sizeof(text), "Send: %s", error);
 		if (VEETEE_DEBUG_BUILD)
@@ -2132,8 +2175,15 @@ start_send(const char *path)
 		return;
 	}
 	if (VEETEE_DEBUG_BUILD)
-		usbio_printf("[xfer] send started: %s\r\n", path);
+		usbio_printf("[xfer] send started: %s%s\r\n", path,
+					 straight ? " (straight)" : "");
 	show_state();
+}
+
+static void
+start_send(const char *path)
+{
+	send_file(path, false);
 }
 
 /* Receive into `dir`, the folder the picker was asked for. */
@@ -2156,6 +2206,32 @@ start_receive(const char *dir)
 	show_state();
 }
 
+/*
+ * The file manager's three ways into a transfer. Tools > Send and
+ * Receive ask xfer_line_ok before the picker opens; here the picker is
+ * already open when the user decides, so it is asked now.
+ */
+static void
+files_send(const char *path)
+{
+	if (xfer_line_ok("Send"))
+		send_file(path, false);
+}
+
+static void
+files_send_raw(const char *path)
+{
+	if (xfer_line_ok("Send"))
+		send_file(path, true);
+}
+
+static void
+files_receive(const char *dir)
+{
+	if (xfer_line_ok("Receive"))
+		start_receive(dir);
+}
+
 /* A key while a transfer runs. All are the transfer's; Esc and q
  * cancel it, the rest do nothing. */
 static void
@@ -2169,7 +2245,9 @@ xfer_key(const struct key_event *key)
 static void
 picker_key_pressed(const struct key_event *key)
 {
-	char path[PICKER_NAME * 2];
+	char path[PICKER_TEXT];
+	struct picker_use_def *def = &picker_uses[picker_use];
+	void (*act)(const char *path);
 	int picked = picker_key(&ui.picker, key);
 
 	if (picked == PICKER_STAY)
@@ -2229,17 +2307,60 @@ picker_key_pressed(const struct key_event *key)
 			term_status_message(&term, text, now_ms());
 		return;
 	}
-	picker_path(&ui.picker, picked, path, sizeof(path));
-	/* A directory is walked into, unless it is the answer: the "this
-	 * folder" row of a use that wants one. */
-	if (picker_entry(&ui.picker, picked)->dir &&
-		!picker_is_here(&ui.picker, picked))
+	if (picked == PICKER_RENAME)
 	{
+		/*
+		 * A new path was typed for the entry: a new name, a new
+		 * folder, or both (storage_rename moves). As with delete,
+		 * the folder is listed again either way; if the entry has
+		 * moved out of it, it is simply no longer there.
+		 */
+		unsigned at = ui.picker.selected;
+		char to[PICKER_TEXT], text[PICKER_TEXT + 48];
+		bool moved;
+
+		picker_path(&ui.picker, (int)at, path, sizeof(path));
+		snprintf(to, sizeof(to), "%s", picker_text(&ui.picker));
+		moved = storage_rename(path, to);
+		if (moved)
+			snprintf(text, sizeof(text), "Now %s", to);
+		else
+			snprintf(text, sizeof(text), "Can't rename to %s: %s", to,
+					 storage_error());
+		open_picker(picker_use, nullptr);
+		if (in_picker)
+			picker_select(&ui.picker, at);
+		term_status_message(&term, text, now_ms());
+		return;
+	}
+	if (picked == PICKER_OTHER)
+	{
+		/* The use's second thing to do with a file. */
+		picked = (int)ui.picker.selected;
+		act = def->other;
+	}
+	else if (picker_is_here(&ui.picker, picked))
+	{
+		act = def->here; /* the folder itself is the answer */
+	}
+	else if (picker_entry(&ui.picker, picked)->dir)
+	{
+		picker_path(&ui.picker, picked, path, sizeof(path));
 		open_picker(picker_use, path); /* into it, or up */
 		return;
 	}
+	else
+	{
+		act = def->picked;
+	}
+	picker_path(&ui.picker, picked, path, sizeof(path));
 	close_menu();
-	picker_uses[picker_use].picked(path);
+	if (act == nullptr)
+		return;
+	act(path);
+	/* From the file manager, and something did start: come back to
+	 * it when the transfer is over (app_poll). */
+	files_return = picker_use == PICK_FILES && xfer_sd_active();
 }
 
 static void
@@ -2573,6 +2694,7 @@ open_menu(void)
 	available[TOOL_RECEIVE] = card;
 	/* Not over a replay: it feeds the terminal, which About parks. */
 	available[TOOL_ABOUT] = !replay_sd_active();
+	available[TOOL_FILES] = card;
 	if (card)
 	{
 		state[TOOL_PRINTER] = settings.printer ? "on" : "off";
@@ -2600,6 +2722,7 @@ tool_needs_card(enum tool tool)
 	case TOOL_REPLAY:
 	case TOOL_SEND:
 	case TOOL_RECEIVE:
+	case TOOL_FILES:
 		return true;
 	default:
 		return false;
@@ -2694,6 +2817,9 @@ run_tool(enum tool tool)
 		break;
 	case TOOL_ABOUT:
 		open_about();
+		break;
+	case TOOL_FILES:
+		open_picker(PICK_FILES, nullptr);
 		break;
 	default:
 		break; /* not built yet */
@@ -3709,6 +3835,13 @@ void app_poll(void)
 			usbio_printf("[xfer] %s\r\n", outcome);
 		term_status_message(&term, outcome, now_ms());
 		show_state();
+		/* Started from the file manager: back to it, the new file
+		 * (or the gap where one was) in the list. */
+		if (files_return)
+		{
+			files_return = false;
+			open_picker(PICK_FILES, nullptr);
+		}
 	}
 	about_tick();
 	poll_trial();

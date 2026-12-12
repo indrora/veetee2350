@@ -58,6 +58,7 @@ was learned.
 52. [The PS/2 keyboard's lock lights: ED, FA, bits, FA](052-ps2-leds.md)
 53. [An About screen, and somewhere to put the terminal meanwhile](053-about-screen.md)
 54. [Files over the line (YMODEM, ZMODEM), and a build with no card](054-file-transfer.md)
+55. [A file manager, out of the file picker](055-file-manager.md)
 
 How entries are made: capture with
 `ffmpeg -f avfoundation -framerate 30 -i "ShadowCast 2" -frames:v 1 x.jpg`
