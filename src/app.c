@@ -48,6 +48,7 @@
 #include "ps2link.h"
 #include "ps2port.h"
 #include "replay_sd.h"
+#include "xfer_sd.h"
 #include "screenshot.h"
 #include "serial.h"
 #include "settings.h"
@@ -266,13 +267,40 @@ line_apply(void)
 	line_on_uart = serial_begin(uart, &format);
 }
 
+/*
+ * The line as a file transfer wants it (xfer_sd.h): the same two, but
+ * the write says how much went. The UART's ring takes what fits and
+ * no more (a 1 K YMODEM block is bigger than it), so the transfer
+ * offers the rest again; USB CDC takes everything.
+ */
+static size_t
+xfer_line_read(uint8_t *buf, size_t cap)
+{
+	return line_read((char *)buf, cap);
+}
+
+static size_t
+xfer_line_write(const uint8_t *buf, size_t len)
+{
+	if (line_on_uart)
+		return serial_write(buf, len);
+	usbio_write(USBIO_LINE, (const char *)buf, len);
+	return len;
+}
+
+static const struct xfer_line xfer_line = {
+	.read = xfer_line_read,
+	.write = xfer_line_write,
+};
+
 static void
 send_to_host(const char *bytes, size_t len, void *ctx)
 {
 	(void)ctx;
 	/* A replayed file's queries (DA, DSR) get answers the host never
-	 * asked for: drop them. */
-	if (replay_sd_active())
+	 * asked for: drop them. And nothing of the terminal's may land in
+	 * the middle of a file transfer's frames. */
+	if (replay_sd_active() || xfer_sd_active())
 		return;
 	line_write(bytes, len);
 }
@@ -728,6 +756,12 @@ show_state(void)
 	if (replay_sd_active())
 	{
 		replay_sd_describe(part, sizeof(part));
+		len += (size_t)snprintf(text + len, sizeof(text) - len, "%s  ",
+								part);
+	}
+	if (xfer_sd_active())
+	{
+		xfer_sd_describe(part, sizeof(part));
 		len += (size_t)snprintf(text + len, sizeof(text) - len, "%s  ",
 								part);
 	}
@@ -1944,6 +1978,10 @@ list_entry(const char *name, uint32_t size, bool is_dir,
 }
 
 /* Show `dir` in the picker (the root if it isn't there). */
+/* What Enter on a file in the picker does: replay it, or (Tools >
+ * Send file) send it to the host. Set by whoever opens the picker. */
+static bool picker_sends;
+
 static void
 open_picker(const char *dir)
 {
@@ -1951,7 +1989,8 @@ open_picker(const char *dir)
 
 	if (!storage_mount())
 	{
-		snprintf(text, sizeof(text), "Replay: %s", storage_error());
+		snprintf(text, sizeof(text), "%s: %s",
+				 picker_sends ? "Send" : "Replay", storage_error());
 		term_status_message(&term, text, now_ms());
 		return;
 	}
@@ -1959,7 +1998,8 @@ open_picker(const char *dir)
 		dir = "/";
 	snprintf(picker_dir, sizeof(picker_dir), "%s", dir);
 	picker_begin(&ui.picker, picker_dir,
-				 "Enter: play / open   Esc: close");
+				 picker_sends ? "Enter: send / open   Esc: close"
+							  : "Enter: play / open   Esc: close");
 	(void)storage_list(picker_dir, 0, list_entry, &ui.picker);
 	picker_show(&ui.picker, &term.font, theme_rgb565(term.options.fg_rgb),
 				theme_rgb565(term.options.bg_rgb), term.screen->cols,
@@ -1987,6 +2027,77 @@ start_replay(const char *path)
 	show_state();
 }
 
+/*
+ * --- file transfer (xfer_sd.h, lib/ymodem) ----------------------------
+ *
+ * Tools > Send file / Receive file: YMODEM between the card and the
+ * host, which runs lrzsz's `rb` or `sb file`. Either order works: the
+ * receiver asks every 3 s for a minute, the sender waits a minute to
+ * be asked.
+ *
+ * For as long as it runs the line is the transfer's: app_poll gives
+ * the terminal nothing from it, send_to_host sends nothing down it,
+ * and every key is swallowed; Esc and q cancel
+ * (the host is told). Progress is the status line's standing text
+ * (show_state); the outcome is a status message.
+ *
+ * YMODEM needs all eight bits: a UART set to fewer can't carry it, so
+ * that is refused here rather than failing a minute later.
+ */
+static bool
+xfer_line_ok(const char *what)
+{
+	char text[96];
+
+	if (replay_sd_active())
+		snprintf(text, sizeof(text), "%s: stop the replay first", what);
+	else if (line_on_uart && settings.line_data_bits != 8)
+		snprintf(text, sizeof(text),
+				 "%s: the line must be 8 data bits (SET-UP)", what);
+	else
+		return true;
+	term_status_message(&term, text, now_ms());
+	return false;
+}
+
+static void
+start_send(const char *path)
+{
+	char error[48], text[96];
+
+	if (!xfer_sd_send(&xfer_line, path, now_ms(), error, sizeof(error)))
+	{
+		snprintf(text, sizeof(text), "Send: %s", error);
+		term_status_message(&term, text, now_ms());
+		return;
+	}
+	show_state();
+}
+
+static void
+start_receive(void)
+{
+	char error[48], text[96];
+
+	if (!xfer_sd_receive(&xfer_line, now_ms(), error, sizeof(error)))
+	{
+		snprintf(text, sizeof(text), "Receive: %s", error);
+		term_status_message(&term, text, now_ms());
+		return;
+	}
+	show_state();
+}
+
+/* A key while a transfer runs. All are the transfer's; Esc and q
+ * cancel it, the rest do nothing. */
+static void
+xfer_key(const struct key_event *key)
+{
+	if (key->code == KEY_ESCAPE ||
+		(key->code == KEY_CHAR && key->byte == 'q'))
+		xfer_sd_cancel();
+}
+
 static void
 picker_key_pressed(const struct key_event *key)
 {
@@ -2007,7 +2118,10 @@ picker_key_pressed(const struct key_event *key)
 		return;
 	}
 	close_menu();
-	start_replay(path);
+	if (picker_sends)
+		start_send(path);
+	else
+		start_replay(path);
 }
 
 static void
@@ -2337,9 +2451,10 @@ open_menu(void)
 	available[TOOL_CLEAR] = true;
 	available[TOOL_SOFT_RESET] = true;
 	available[TOOL_HARD_RESET] = true;
+	available[TOOL_SEND] = card;
+	available[TOOL_RECEIVE] = card;
 	/* Not over a replay: it feeds the terminal, which About parks. */
 	available[TOOL_ABOUT] = !replay_sd_active();
-	/* File transfers join when they're built. */
 	if (card)
 	{
 		state[TOOL_PRINTER] = settings.printer ? "on" : "off";
@@ -2427,8 +2542,20 @@ run_tool(enum tool tool)
 		}
 		else
 		{
+			picker_sends = false;
 			open_picker(picker_dir);
 		}
+		break;
+	case TOOL_SEND:
+		if (xfer_line_ok("Send"))
+		{
+			picker_sends = true;
+			open_picker(picker_dir);
+		}
+		break;
+	case TOOL_RECEIVE:
+		if (xfer_line_ok("Receive"))
+			start_receive();
 		break;
 	case TOOL_CLEAR:
 		term_feed(&term, (const uint8_t *)clear, sizeof(clear) - 1);
@@ -2511,6 +2638,11 @@ handle_key(const struct key_event *key)
 	else if (scroll_key(key))
 	{
 		/* Paged the scrollback; any other key has just closed it. */
+	}
+	else if (xfer_sd_active())
+	{
+		/* Before the hotkeys: no tool may run over a transfer. */
+		xfer_key(key);
 	}
 	else
 	{
@@ -3439,8 +3571,17 @@ void app_poll(void)
 	 * while About has the terminal's screens parked ("About"). */
 	board_stage(STAGE_FEED_LINE);
 	if (!in_config_error && !in_trial && !replay_sd_active() &&
-		!line_held() && !about_parked)
+		!line_held() && !about_parked && !xfer_sd_active())
 		feed_line();
+	/* A file transfer has the line instead ("file transfer"). */
+	if (xfer_sd_poll(now_ms()) == XFER_FINISHED)
+	{
+		char outcome[STATUS_TEXT_MAX];
+
+		xfer_sd_describe(outcome, sizeof(outcome));
+		term_status_message(&term, outcome, now_ms());
+		show_state();
+	}
 	about_tick();
 	poll_trial();
 	/* On the UART, what a program sends the idle CDC port goes

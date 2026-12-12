@@ -61,6 +61,12 @@
   feed, reset or read the terminal. No PSRAM: a plain box. A new tool
   that needs no hotkey goes after `TOOL_HOTKEY_COUNT`, which leaves the
   settings record alone.
+- File transfer (Tools > Send file / Receive file): YMODEM only, no
+  bare XMODEM (the user's call). Protocol in `lib/ymodem` (pure,
+  poll-driven: nothing may block the main loop), card and line glue in
+  `src/xfer_sd.c`. While `xfer_sd_active()` the line is the transfer's:
+  don't feed the terminal from it or write to it. Host side is lrzsz
+  (`sb file` to the card's /download, `rb` from it).
 - Fonts: edit `tools/fonts.toml`, then `cd tools && uv run ttf2psf.py`
   regenerates `fonts/psf/` and `lib/font/fonts_builtin.c`.
 - Boot splash: replace `assets/splash.png` (256x256, RGB565; its top-right pixel fills the screen), then

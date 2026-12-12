@@ -1,0 +1,5 @@
+{
+  "name": "ymodem",
+  "version": "0.1.0",
+  "description": "YMODEM batch file transfer state machine (pure, no allocation)"
+}

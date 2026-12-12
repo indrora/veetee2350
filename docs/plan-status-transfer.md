@@ -51,7 +51,10 @@ fetched code keeps its own licence, listed in `THIRD_PARTY.md`.
    "Replay newlines" (onlcr) is a setting, off by default.* A SET-UP list over a card directory
    (first 64 entries, like fonts and schemes); replay feeds
    `term_feed` from the main loop, paced, watchdog fed.
-6. **XMODEM / YMODEM.** Checksum and CRC, 128 and 1K blocks, YMODEM
+6. **XMODEM / YMODEM.** *YMODEM done (`lib/ymodem`, `src/xfer_sd.c`),
+   CRC only, 128 and 1K blocks, batch receive, single-file send; progress
+   in the status line. Bare XMODEM dropped on the user's word
+   (2026-12-11): no name, no length, padded files.* Checksum and CRC, 128 and 1K blocks, YMODEM
    batch header (name, size). A transfer owns the line: the screen
    shows progress in the status line (or a SET-UP-style box).
 7. **ZMODEM.** Licence check, port, auto-start detection in the byte
